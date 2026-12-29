@@ -154,7 +154,7 @@ struct IslandSurface: ViewModifier {
             bottomLeadingRadius: corners.bottomLeft,
             bottomTrailingRadius: corners.bottomRight,
             topTrailingRadius: corners.topRight,
-            style: .continuous
+            style: .circular
         )
     }
     private var glassVisible: Bool { appearance.isGlass && !reduceTransparency && IslandAppearance.supportsLiquidGlass }

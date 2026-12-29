@@ -1274,6 +1274,7 @@ private final class IslandDecorationPanel: NSPanel {
     }
 
     override var canBecomeKey: Bool { false }
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 
     func present(island: CGRect, side: IslandFreeSides, radius: CGFloat, fill: NSColor, rim: NSColor?, rimWidth: CGFloat) {
         let margin = radius + 2

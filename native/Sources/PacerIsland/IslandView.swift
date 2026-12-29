@@ -64,29 +64,32 @@ struct IslandView: View {
     private var centered: some View {
         let edge: Alignment = model.opensUp ? .bottom : .top, away: CGFloat = model.opensUp ? -1 : 1
         let lockedHeaderWidth: CGFloat? = model.collapsedHeaderWidth > 0 ? model.collapsedHeaderWidth : nil
-        return VStack(spacing: 0) {
-            if !model.showsHiddenIsland || presentation.sample.header > 0 {
-                CompactIslandHeader(model: model, baseHeight: model.baseHeaderHeight, notchWidth: model.notchWidth)
-                    .frame(width: lockedHeaderWidth)
-                    .blur(radius: presentation.sample.alert?.headerBlur ?? 0)
-                    .opacity(presentation.sample.header)
-                    .accessibilityHidden(model.showsHiddenIsland)
-                    .allowsHitTesting(!model.showsHiddenIsland)
-                    .modifier(IslandMoveGesture(model: model))
+        return Color.clear
+            // A collapsed bar wider than an alert (580pt) must never stretch the shell
+            // past the panel bounds, or the window clips off the rounded corners and rim.
+            .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+            .overlay(alignment: edge) {
+                if !model.showsHiddenIsland || presentation.sample.header > 0 {
+                    CompactIslandHeader(model: model, baseHeight: model.baseHeaderHeight, notchWidth: model.notchWidth)
+                        .frame(width: lockedHeaderWidth)
+                        .blur(radius: presentation.sample.alert?.headerBlur ?? 0)
+                        .opacity(presentation.sample.header)
+                        .accessibilityHidden(model.showsHiddenIsland)
+                        .allowsHitTesting(!model.showsHiddenIsland)
+                        .modifier(IslandMoveGesture(model: model))
+                }
             }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: edge)
-        .overlay(alignment: edge) {
-            // Retire invisible content before the spring settles, so the final
-            // capsule frame only stops motion rather than changing its subtree.
-            if model.expanded || presentation.contentVisibility > 0 {
-                revealed(IslandExpandedContent(model: model)
-                    .frame(width: max(0, presentation.canvas.width - 2 * IslandMetrics.edgeInset),
-                           height: max(0, presentation.canvas.height - model.topHeight), alignment: edge)
-                    .padding(.horizontal, IslandMetrics.edgeInset)
-                    .offset(y: away * (model.topHeight + (1 - presentation.contentVisibility) * 8)))
+            .overlay(alignment: edge) {
+                // Retire invisible content before the spring settles, so the final
+                // capsule frame only stops motion rather than changing its subtree.
+                if model.expanded || presentation.contentVisibility > 0 {
+                    revealed(IslandExpandedContent(model: model)
+                        .frame(width: max(0, presentation.canvas.width - 2 * IslandMetrics.edgeInset),
+                               height: max(0, presentation.canvas.height - model.topHeight), alignment: edge)
+                        .padding(.horizontal, IslandMetrics.edgeInset)
+                        .offset(y: away * (model.topHeight + (1 - presentation.contentVisibility) * 8)))
+                }
             }
-        }
     }
 
     /// The strip keeps its screen-side corner under the pointer; the panel
