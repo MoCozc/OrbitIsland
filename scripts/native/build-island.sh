@@ -3,7 +3,7 @@ set -euo pipefail
 task_root="$(cd "$(dirname "$0")/../.." && pwd)"
 source "$task_root/scripts/native/temp-cleanup.sh"
 pacer_prune_workspaces
-task_build="$(mktemp -d "$pacer_temp_root/codex-pacer-build.XXXXXX")"
+task_build="$(mktemp -d "$pacer_temp_root/orbitisland-build.XXXXXX")"
 task_external_app=${1:-}
 cleanup_build() {
     local status=$?
@@ -18,7 +18,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 pacer_lock_workspace
 # Only a verified app at the workspace root counts towards retention.
-task_app="${task_external_app:-$task_build/stage/Codex Pacer.app}"
+task_app="${task_external_app:-$task_build/stage/OrbitIsland·环屿.app}"
 task_identity="${2:--}"
 mkdir -p "$task_build/native" "$task_app/Contents/MacOS" "$task_app/Contents/Resources" "$task_app/Contents/Frameworks"
 source "$task_root/scripts/native/swiftpm-environment.sh"
@@ -64,8 +64,8 @@ if [[ -n "${3:-}" ]]; then
 fi
 if [[ -z "$task_external_app" ]]; then
     mv "$task_app" "$task_build/"
-    task_app="$task_build/Codex Pacer.app"
-    find "$task_build" -mindepth 1 -maxdepth 1 ! -name 'Codex Pacer.app' -exec rm -rf -- {} +
+    task_app="$task_build/OrbitIsland·环屿.app"
+    find "$task_build" -mindepth 1 -maxdepth 1 ! -name 'OrbitIsland·环屿.app' -exec rm -rf -- {} +
     printf 'Build directory: %s\n' "$task_build"
 fi
 printf 'App: %s\n' "$task_app"

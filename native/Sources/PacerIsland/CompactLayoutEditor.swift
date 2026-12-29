@@ -115,10 +115,19 @@ struct CompactLayoutEditor: View {
         GeometryReader { geometry in
             ScrollView(.horizontal) {
                 HStack(spacing: MenuBarItemMetrics.gap) {
+                    if showsPomodoroInBar {
+                        widgetPreviewChip(kind: .pomodoro, menuBar: true)
+                    }
+                    if showsMusicInBar {
+                        widgetPreviewChip(kind: .music, menuBar: true)
+                    }
+                    if showsWeatherInBar {
+                        widgetPreviewChip(kind: .weather, menuBar: true)
+                    }
                     ForEach(menuBarItems) { component in
                         chip(component)
                     }
-                    if snapshot.menuBarFace?.items.isEmpty == true {
+                    if snapshot.menuBarFace?.items.isEmpty == true && !showsPomodoroInBar && !showsMusicInBar && !showsWeatherInBar {
                         MenuBarMiniBar.fallbackMark(snapshot).accessibilityHidden(true)
                     }
                 }
@@ -202,18 +211,88 @@ struct CompactLayoutEditor: View {
         return L10n.text(lane == .leading ? "layout.lane.strip_top" : "layout.lane.strip_bottom")
     }
 
+    private var showsPomodoroInBar: Bool {
+        model.focusToolsController.isEnabled && model.focusToolsController.showsTimerInCollapsedBar
+    }
+
+    private var showsMusicInBar: Bool {
+        model.musicController.isEnabled && model.musicController.showsCollapsedLyrics
+    }
+
+    private var showsWeatherInBar: Bool {
+        model.weatherController.isEnabled && model.weatherController.showsInCollapsedBar
+    }
+
+    private enum PreviewWidgetKind { case pomodoro, music, weather }
+
+    @ViewBuilder
+    private func widgetPreviewChip(kind: PreviewWidgetKind, menuBar: Bool) -> some View {
+        let palette = menuBar ? PacerPalette(isLight: menuBarLight) : .current
+        let isZH = L10n.language == .simplifiedChinese
+        let fontSize: CGFloat = menuBar ? MenuBarItemMetrics.fontSize : 11
+        switch kind {
+        case .pomodoro:
+            if model.focusToolsController.shouldShowTimerInCollapsedBar {
+                CompactPomodoroBadge(tools: model.focusToolsController, fontSize: fontSize)
+                    .allowsHitTesting(false)
+            } else {
+                Label(isZH ? "番茄钟" : "Timer", systemImage: "timer")
+                    .labelStyle(CompactChipLabelStyle())
+                    .padding(.horizontal, 5)
+                    .frame(height: menuBar ? 18 : 24)
+                    .help(isZH ? "番茄钟计时期间显示在折叠栏" : "Shows in the collapsed bar while running")
+            }
+        case .music:
+            if model.musicController.shouldShowInCollapsedBar {
+                CompactMusicLyricView(music: model.musicController, maxWidth: menuBar ? 88 : 96, fontSize: fontSize)
+                    .allowsHitTesting(false)
+            } else {
+                Label(isZH ? "歌词" : "Lyrics", systemImage: "music.note")
+                    .labelStyle(CompactChipLabelStyle())
+                    .padding(.horizontal, 5)
+                    .frame(height: menuBar ? 18 : 24)
+                    .help(isZH ? "播放音乐时自动在折叠栏显示实时歌词" : "Shows live lyrics in the collapsed bar while playing")
+            }
+        case .weather:
+            if model.weatherController.shouldShowInCollapsedBar {
+                CompactWeatherView(weather: model.weatherController, fontSize: fontSize)
+                    .allowsHitTesting(false)
+            } else {
+                Label(isZH ? "天气" : "Weather", systemImage: "cloud.sun.fill")
+                    .labelStyle(CompactChipLabelStyle())
+                    .padding(.horizontal, 5)
+                    .frame(height: menuBar ? 18 : 24)
+                    .foregroundStyle(palette.overlay(0.5))
+            }
+        }
+    }
+
     private func laneEditor(_ lane: CompactIslandLayout.Lane) -> some View {
         let components = layout.editorItems(in: lane, enabled: providers)
         let palette = PacerPalette.current
+        let hasLeadingWidgets = lane == .leading && (showsPomodoroInBar || showsMusicInBar)
+        let hasTrailingWidgets = lane == .trailing && showsWeatherInBar
+        let isEmpty = components.isEmpty && !hasLeadingWidgets && !hasTrailingWidgets
         return HStack(spacing: attached ? 4 : 6) {
-            if components.isEmpty {
+            if isEmpty {
                 Text(L10n.text("layout.drop_here")).font(.system(size: 10.5))
                     .foregroundStyle(palette.overlay(0.45))
                     .padding(.horizontal, 8).frame(height: 24)
                     .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .strokeBorder(palette.overlay(0.25), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
             } else {
+                if lane == .trailing && showsWeatherInBar {
+                    widgetPreviewChip(kind: .weather, menuBar: false)
+                }
                 ForEach(components) { component in chip(component) }
+                if lane == .leading {
+                    if showsPomodoroInBar {
+                        widgetPreviewChip(kind: .pomodoro, menuBar: false)
+                    }
+                    if showsMusicInBar {
+                        widgetPreviewChip(kind: .music, menuBar: false)
+                    }
+                }
             }
         }
         .frame(minWidth: 64, minHeight: Self.barHeight, alignment: lane == .leading ? .leading : .trailing)

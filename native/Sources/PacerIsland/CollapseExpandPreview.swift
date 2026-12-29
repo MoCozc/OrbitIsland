@@ -6,7 +6,8 @@ enum CollapseExpandTimeline {
     static let size = CGSize(width: 640, height: 190)
     static let period: TimeInterval = 8
     static let bar = centered(CGSize(width: 300, height: 32))
-    private static let panel = centered(CGSize(width: 404, height: 174))
+    private static let classicPanel = centered(CGSize(width: 404, height: 174))
+    private static let panoramicPanel = centered(CGSize(width: 536, height: 154))
     private static let alert = centered(IslandAlertMotion.size())
 
     struct Settings {
@@ -15,6 +16,7 @@ enum CollapseExpandTimeline {
         let notch: CGSize
         let alerts: Bool
         let expandMode: IslandExpandMode
+        var hasWidgets: Bool = false
 
         var housing: CGSize {
             guard notch.height > 0 else { return .zero }
@@ -45,6 +47,7 @@ enum CollapseExpandTimeline {
         let alerting = IslandTransition.Sample.resting(at: alert, rest: .alert, hasBlackHeader: camera, reduceMotion: reduceMotion)
         if reduceMotion { return Frame(island: settings.alerts ? alerting : resting) }
 
+        let panel = settings.hasWidgets ? Self.panoramicPanel : Self.classicPanel
         var island = resting
         switch time {
         case 1.2..<3.6 where settings.alerts:
@@ -134,22 +137,37 @@ struct CollapseExpandPreview: View {
         let frame = sample.frame
         return Color.clear.frame(width: frame.width, height: frame.height)
             .overlay(alignment: .top) {
-                if sample.header > 0, sample.content < 1 {
-                    HStack {
-                        Capsule().fill(palette.overlay(0.55)).frame(width: 26, height: 5)
+                if sample.header > 0, (settings.hasWidgets || sample.content < 1) {
+                    HStack(spacing: 6) {
+                        HStack(spacing: 4) {
+                            Circle().fill(Color(red: 0.35, green: 0.84, blue: 1.0).opacity(0.85)).frame(width: 6, height: 6)
+                            Capsule().fill(palette.overlay(0.55)).frame(width: settings.hasWidgets ? 42 : 26, height: 5)
+                        }
                         Spacer(minLength: 0)
-                        Capsule().fill(palette.overlay(0.38)).frame(width: 34, height: 5)
+                        HStack(spacing: 5) {
+                            if settings.hasWidgets {
+                                Capsule().fill(Color(red: 1.0, green: 0.76, blue: 0.28).opacity(0.75)).frame(width: 18, height: 5)
+                            }
+                            Capsule().fill(palette.overlay(0.38)).frame(width: 30, height: 5)
+                        }
                     }
                     .padding(.horizontal, 14)
                     .frame(width: CollapseExpandTimeline.bar.width, height: CollapseExpandTimeline.bar.height)
                     .blur(radius: sample.alert?.headerBlur ?? 0)
-                    .opacity(sample.header * (1 - sample.content))
+                    .opacity(settings.hasWidgets ? sample.header : sample.header * (1 - sample.content))
                 }
                 if sample.content > 0 {
-                    WelcomePanelContent(light: palette.isLight)
-                        .fixedSize()
-                        .scaleEffect(0.75, anchor: .top)
-                        .opacity(sample.content)
+                    if settings.hasWidgets {
+                        PanoramicPreviewPanelContent(light: palette.isLight)
+                            .frame(width: 512, height: 112)
+                            .padding(.top, CollapseExpandTimeline.bar.height + 2)
+                            .opacity(sample.content)
+                    } else {
+                        WelcomePanelContent(light: palette.isLight)
+                            .fixedSize()
+                            .scaleEffect(0.75, anchor: .top)
+                            .opacity(sample.content)
+                    }
                 }
                 if let face = sample.alert, let alert = Self.sampleAlert {
                     IslandAlertView(alert: alert, face: face, notch: settings.housing,
@@ -169,4 +187,121 @@ struct CollapseExpandPreview: View {
         guard let item = IslandAlert.Item(notice: notice, rows: [row], requests: []) else { return nil }
         return IslandAlert(arrivals: [item])
     }()
+}
+
+/// Miniature Nook X panoramic home layout matching the actual wide-and-short expanded island.
+private struct PanoramicPreviewPanelContent: View {
+    let light: Bool
+
+    private var primary: Color { light ? Color(white: 0.12) : Color(white: 0.94) }
+    private var secondary: Color { light ? Color(white: 0.42) : Color(white: 0.56) }
+    private var hairline: Color { light ? Color.black.opacity(0.09) : Color.white.opacity(0.10) }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            // Top tab chrome row
+            HStack(spacing: 10) {
+                Capsule()
+                    .fill(light ? Color.black.opacity(0.10) : Color.white.opacity(0.16))
+                    .frame(width: 48, height: 14)
+                    .overlay(Text(L10n.language == .simplifiedChinese ? "环屿" : "Orbit").font(.system(size: 7.5, weight: .bold)).foregroundStyle(primary))
+                ForEach(["sparkles", "music.note", "cloud.sun.fill", "calendar", "checklist", "timer", "tray.and.arrow.down"], id: \.self) { sym in
+                    Image(systemName: sym)
+                        .font(.system(size: 8, weight: .medium))
+                        .foregroundStyle(secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "gearshape")
+                    .font(.system(size: 8))
+                    .foregroundStyle(secondary)
+            }
+            .padding(.horizontal, 6)
+
+            // 4-zone Nook X Home Stage
+            HStack(spacing: 10) {
+                // Clock + Weather
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("晴 23°").font(.system(size: 7, weight: .semibold)).foregroundStyle(Color(red: 0.96, green: 0.62, blue: 0.62))
+                    HStack(spacing: 0) {
+                        Text("12").foregroundStyle(primary)
+                        Text(":00").foregroundStyle(Color(red: 1.0, green: 0.62, blue: 0.04))
+                    }
+                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                    Text("▾14° ▴24°").font(.system(size: 6.5, weight: .semibold)).foregroundStyle(Color(red: 0.35, green: 0.78, blue: 0.98))
+                }
+                .frame(width: 68, alignment: .leading)
+
+                Rectangle().fill(hairline).frame(width: 1, height: 64)
+
+                // Dot-matrix calendar
+                VStack(spacing: 3) {
+                    ForEach(0..<4, id: \.self) { row in
+                        HStack(spacing: 3) {
+                            ForEach(0..<7, id: \.self) { col in
+                                RoundedRectangle(cornerRadius: 1.5)
+                                    .fill(row == 2 && col == 2 ? Color(red: 1.0, green: 0.62, blue: 0.04) : Color(red: 0.13, green: 0.77, blue: 0.37).opacity(row == 3 && col > 4 ? 0.25 : 0.85))
+                                    .frame(width: 6, height: 6)
+                            }
+                        }
+                    }
+                }
+                .frame(width: 64)
+
+                Rectangle().fill(hairline).frame(width: 1, height: 64)
+
+                // Hero Codex Pacer AI Tasks + Quotas
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 5) {
+                        Circle().stroke(Color(red: 0.35, green: 0.84, blue: 1.0), lineWidth: 2).frame(width: 11, height: 11)
+                        Capsule().fill(primary.opacity(0.65)).frame(width: 96, height: 4.5)
+                        Spacer(minLength: 0)
+                        Capsule().fill(Color(red: 0.35, green: 0.84, blue: 1.0).opacity(0.45)).frame(width: 24, height: 4.5)
+                    }
+                    HStack(spacing: 5) {
+                        Circle().stroke(Color(red: 0.92, green: 0.56, blue: 0.36), lineWidth: 2).frame(width: 11, height: 11)
+                        Capsule().fill(secondary.opacity(0.55)).frame(width: 78, height: 4)
+                    }
+                    HStack(spacing: 6) {
+                        ForEach(0..<3, id: \.self) { idx in
+                            RoundedRectangle(cornerRadius: 4)
+                                .fill(light ? Color.black.opacity(0.06) : Color.white.opacity(0.08))
+                                .frame(height: 16)
+                                .overlay(
+                                    HStack(spacing: 4) {
+                                        Circle()
+                                            .stroke(idx == 0 ? Color(red: 0.35, green: 0.84, blue: 1.0) : idx == 1 ? Color(red: 0.92, green: 0.56, blue: 0.36) : Color(red: 0.45, green: 0.60, blue: 1.0), lineWidth: 1.8)
+                                            .frame(width: 8, height: 8)
+                                        Capsule().fill(primary.opacity(0.45)).frame(width: 20, height: 3.5)
+                                    }
+                                )
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Rectangle().fill(hairline).frame(width: 1, height: 64)
+
+                // Mini Music
+                HStack(spacing: 6) {
+                    RoundedRectangle(cornerRadius: 7)
+                        .fill(LinearGradient(colors: [Color(red: 0.96, green: 0.27, blue: 0.34), Color(red: 0.42, green: 0.30, blue: 0.88)], startPoint: .topLeading, endPoint: .bottomTrailing))
+                        .frame(width: 38, height: 38)
+                        .overlay(Image(systemName: "music.note").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white))
+                    VStack(alignment: .leading, spacing: 4) {
+                        Capsule().fill(primary.opacity(0.75)).frame(width: 44, height: 4.5)
+                        Capsule().fill(secondary.opacity(0.55)).frame(width: 32, height: 3.5)
+                        HStack(spacing: 5) {
+                            Image(systemName: "backward.fill")
+                            Image(systemName: "pause.fill")
+                            Image(systemName: "forward.fill")
+                        }
+                        .font(.system(size: 7))
+                        .foregroundStyle(primary.opacity(0.8))
+                    }
+                }
+                .frame(width: 102, alignment: .leading)
+            }
+            .padding(.horizontal, 8)
+        }
+    }
 }

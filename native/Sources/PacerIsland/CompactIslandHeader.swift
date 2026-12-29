@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import PacerCore
 
 /// Both display modes have only left and right content. A real camera needs
@@ -66,6 +67,43 @@ struct CompactIslandHeader: View {
         }
         .contentShape(Rectangle())
         .background(Color.clear.contentShape(Rectangle()).onTapGesture { model.barClicked() })
+        .onDrop(of: [UTType.fileURL], isTargeted: Binding(
+            get: { false },
+            set: { targeted in
+                guard targeted, model.fileShelfStore.isEnabled, !model.interactionSuspended else { return }
+                if !model.expanded {
+                    model.activePanelTab = .shelf
+                    model.setExpanded(true)
+                } else if model.activePanelTab != .shelf {
+                    model.selectPanelTab(.shelf)
+                }
+            }
+        )) { providers in
+            guard model.fileShelfStore.isEnabled else { return false }
+            var accepted = false
+            for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                accepted = true
+                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                    let resolvedURL: URL?
+                    if let data = item as? Data {
+                        resolvedURL = URL(dataRepresentation: data, relativeTo: nil)
+                    } else if let url = item as? URL {
+                        resolvedURL = url
+                    } else if let str = item as? String {
+                        resolvedURL = URL(string: str)
+                    } else {
+                        resolvedURL = nil
+                    }
+                    guard let resolvedURL else { return }
+                    Task { @MainActor in
+                        model.fileShelfStore.add(urls: [resolvedURL])
+                        model.selectPanelTab(.shelf)
+                        if !model.expanded { model.setExpanded(true) }
+                    }
+                }
+            }
+            return accepted
+        }
         .contextMenu {
             Button(L10n.text("common.settings")) { model.onSettings?(nil) }
             Button(L10n.text("common.quit")) { model.onQuit?() }
@@ -78,21 +116,41 @@ struct CompactIslandHeader: View {
         let metrics = snapshot.metrics
         let leading = snapshot.output.leading.compactMap(CompactBarConfiguration.Item.init(rawValue:))
         let trailing = snapshot.output.trailing.compactMap(CompactBarConfiguration.Item.init(rawValue:))
-        let divided = notchWidth == 0 && !leading.isEmpty && !trailing.isEmpty
+        let hasMusic = model.musicController.shouldShowInCollapsedBar
+        let hasWeather = model.weatherController.shouldShowInCollapsedBar
+        let hasPomodoro = model.focusToolsController.shouldShowTimerInCollapsedBar
+        let hasLeading = !leading.isEmpty || hasMusic || hasPomodoro
+        let hasTrailing = !trailing.isEmpty || hasWeather
+        let divided = notchWidth == 0 && hasLeading && hasTrailing
         return CompactRowLayout(notchWidth: notchWidth, laneGap: metrics.laneGap) {
-            lane(leading, alignment: .leading, snapshot: snapshot)
+            HStack(spacing: metrics.gap) {
+                ForEach(leading) { component in
+                    CompactIslandComponent(model: model, component: component, snapshot: snapshot)
+                }
+                if hasPomodoro {
+                    CompactPomodoroBadge(tools: model.focusToolsController, fontSize: metrics.value)
+                }
+                if hasMusic {
+                    CompactMusicLyricView(
+                        music: model.musicController,
+                        maxWidth: (96 * CGFloat(metrics.scale)).rounded(),
+                        fontSize: metrics.status
+                    )
+                }
+            }.fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading).clipped()
             Rectangle().fill(divided ? PacerPalette.overlay(41 / 255) : .clear)
                 .frame(width: divided ? 1 : 0, height: divided ? metrics.divider : 0).accessibilityHidden(true)
-            lane(trailing, alignment: .trailing, snapshot: snapshot)
+            HStack(spacing: metrics.gap) {
+                if hasWeather {
+                    CompactWeatherView(weather: model.weatherController, fontSize: metrics.value)
+                }
+                ForEach(trailing) { component in
+                    CompactIslandComponent(model: model, component: component, snapshot: snapshot)
+                }
+            }.fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .trailing).clipped()
         }
-    }
-    private func lane(_ components: [CompactBarConfiguration.Item], alignment: Alignment, snapshot: CompactBarSnapshot) -> some View {
-        HStack(spacing: snapshot.metrics.gap) {
-            ForEach(components) { component in
-                CompactIslandComponent(model: model, component: component, snapshot: snapshot)
-            }
-        }.fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: alignment).clipped()
     }
 }
 

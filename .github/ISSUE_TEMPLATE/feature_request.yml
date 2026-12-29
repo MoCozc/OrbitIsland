@@ -1,11 +1,11 @@
 name: Feature request
-description: Propose a Codex Pacer capability or improvement
+description: Propose an OrbitIsland·环屿 capability or improvement
 labels: [enhancement]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for sharing an idea for Codex Pacer.
+        Thanks for sharing an idea for OrbitIsland·环屿!
   - type: textarea
     id: problem
     attributes:

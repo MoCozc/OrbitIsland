@@ -58,7 +58,7 @@ public enum L10n {
     public static let language = LanguagePreference.load().resolved()
     public static var locale: Locale { language.locale }
 
-    public static let sharedResourceBundle: Bundle = Bundle.module
+    public static let sharedResourceBundle: Bundle = PacerCoreResources.bundle
     private final class Snapshot: @unchecked Sendable {
         let bundle: Bundle
         let catalog: BundleLocalizationCatalog

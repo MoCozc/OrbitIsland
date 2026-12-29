@@ -14,6 +14,7 @@ enum ExpandedPanelSelection: Hashable {
 /// selected block's settings. Each change is saved at once and reaches the
 /// real panel; explanations sit behind ⓘ.
 struct SettingsExpandedPanelPane: View {
+    @ObservedObject var model: IslandModel
     @Environment(\.pacerAccent) private var accent
     @Environment(\.colorScheme) private var colorScheme
     /// The saved blocks; nil follows the enabled services.
@@ -27,6 +28,7 @@ struct SettingsExpandedPanelPane: View {
     let deepseekDetailed: Bool
     let openGeneral: () -> Void
     let openDeepSeek: () -> Void
+    var openWidgets: () -> Void = {}
     /// A credits module's page, for its account.
     var openModule: (AgentProvider) -> Void = { _ in }
     /// Each credits module's choices; the center figure is edited here.
@@ -34,6 +36,9 @@ struct SettingsExpandedPanelPane: View {
     /// Where a dragged block would land; SwiftUI reports no cancelled drag,
     /// so nothing else about the drag is kept.
     @State private var dropTarget: DropTarget?
+    @State private var previewTab: ExpandedPanelTab = .overview
+
+    private var isZH: Bool { L10n.language == .simplifiedChinese }
 
     private enum DropTarget: Hashable { case block(ExpandedPanelLayout.Block), end }
 
@@ -56,14 +61,264 @@ struct SettingsExpandedPanelPane: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 20) {
-            VStack(alignment: .leading, spacing: 16) {
-                outline
-                library
+        VStack(alignment: .leading, spacing: 20) {
+            panoramicSection
+
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(isZH ? "AI 任务与配额内容配置" : "AI Tasks & Quota Block Options")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 8)
+                    Text(
+                        model.hasAnyWidgetEnabled
+                            ? (isZH ? "同步作用于宽景「环屿首页」与「AI 任务」页" : "Syncs to Panoramic Home & AI Tasks")
+                            : (isZH ? "当前正使用经典单列展开面板" : "Active classic single-column panel")
+                    )
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 4)
+
+                HStack(alignment: .top, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 16) {
+                        outline
+                        library
+                    }
+                    .frame(width: 270)
+                    inspector.frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
-            .frame(width: 270)
-            inspector.frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    // MARK: Panoramic Expanded Island Sync Preview & Module Toggles
+
+    private var activePreviewTab: ExpandedPanelTab {
+        let tabs = model.availablePanelTabs
+        return tabs.contains(previewTab) ? previewTab : .overview
+    }
+
+    private var panoramicSection: some View {
+        let tabs = model.availablePanelTabs
+        let widthText = model.isMenuBar ? "620pt" : "720pt"
+        let modeBadge = model.hasAnyWidgetEnabled
+            ? (model.isMenuBar
+                ? (isZH ? "菜单栏宽景 · \(widthText)" : "Menu Bar Panoramic · \(widthText)")
+                : (isZH ? "灵动岛宽景 · \(widthText)" : "Island Panoramic · \(widthText)"))
+            : (isZH ? "经典单列模式（扩展模块已全部关闭）" : "Classic Single-Column Mode")
+
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(isZH ? "当前展开栏实时布局" : "Current Expanded Island Layout")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 8)
+                Text(modeBadge)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Button(isZH ? "小组件详细设置" : "Widget Settings", action: openWidgets)
+                    .buttonStyle(.link)
+                    .font(.system(size: 12))
+            }
+            .padding(.horizontal, 4)
+
+            if model.hasAnyWidgetEnabled {
+                VStack(alignment: .leading, spacing: 10) {
+                    // Top minimalist tab chrome (clickable live preview)
+                    HStack(spacing: 6) {
+                        ForEach(tabs) { tab in
+                            let selected = activePreviewTab == tab
+                            Button {
+                                withAnimation(.spring(response: 0.25, dampingFraction: 0.86)) {
+                                    previewTab = tab
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: tab.symbol(selected: selected))
+                                        .font(.system(size: 10, weight: .semibold))
+                                    if selected || tab == .overview {
+                                        Text(tab.title)
+                                            .font(.system(size: 10.5, weight: .semibold))
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .foregroundStyle(selected ? Color.white : Color.white.opacity(0.55))
+                                .padding(.horizontal, selected ? 9 : 7)
+                                .frame(height: 22)
+                                .background(
+                                    Capsule(style: .continuous)
+                                        .fill(selected ? accent.opacity(0.88) : Color.white.opacity(0.06))
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Spacer(minLength: 4)
+                        Text(isZH ? "点击标签预览对应模块骨架" : "Click a tab to preview")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Color.white.opacity(0.42))
+                    }
+
+                    // Panoramic stage blueprint for the selected tab
+                    panoramicStagePreview(for: activePreviewTab)
+                        .frame(height: 92)
+                }
+                .padding(14)
+                .background(Outline.face, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.white.opacity(0.08)))
+                .shadow(color: .black.opacity(0.14), radius: 12, y: 6)
+                .environment(\.colorScheme, .dark)
+            }
+
+            // Module enablement toggles synced directly with the expanded tab bar
+            VStack(alignment: .leading, spacing: 8) {
+                Text(isZH ? "展开栏标签页模块（点击即时增删）" : "Expanded Panel Tabs (Toggle Instantly)")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 4)
+
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+                    panoramicModuleToggle(
+                        title: isZH ? "音乐歌词" : "Music",
+                        symbol: "music.note",
+                        isOn: Binding(get: { model.musicController.isEnabled }, set: { model.musicController.isEnabled = $0 })
+                    )
+                    panoramicModuleToggle(
+                        title: isZH ? "实时天气" : "Weather",
+                        symbol: "cloud.sun.fill",
+                        isOn: Binding(get: { model.weatherController.isEnabled }, set: { model.weatherController.isEnabled = $0 })
+                    )
+                    panoramicModuleToggle(
+                        title: isZH ? "日历时钟" : "Calendar",
+                        symbol: "calendar",
+                        isOn: Binding(get: { model.calendarController.isEnabled }, set: { model.calendarController.isEnabled = $0 })
+                    )
+                    panoramicModuleToggle(
+                        title: isZH ? "待办清单" : "Todo",
+                        symbol: "checklist",
+                        isOn: Binding(get: { model.todoStore.isEnabled }, set: { model.todoStore.isEnabled = $0 })
+                    )
+                    panoramicModuleToggle(
+                        title: isZH ? "番茄专注" : "Focus",
+                        symbol: "timer",
+                        isOn: Binding(get: { model.focusToolsController.isEnabled }, set: { model.focusToolsController.isEnabled = $0 })
+                    )
+                    panoramicModuleToggle(
+                        title: isZH ? "文件暂存" : "File Shelf",
+                        symbol: "tray.and.arrow.down",
+                        isOn: Binding(get: { model.fileShelfStore.isEnabled }, set: { model.fileShelfStore.isEnabled = $0 })
+                    )
+                }
+            }
+            .padding(12)
+            .mainCardSurface(radius: 14)
+        }
+    }
+
+    private func panoramicModuleToggle(title: String, symbol: String, isOn: Binding<Bool>) -> some View {
+        Button {
+            isOn.wrappedValue.toggle()
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: symbol)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(isOn.wrappedValue ? accent : .secondary)
+                    .frame(width: 16)
+                Text(title)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(isOn.wrappedValue ? .primary : .secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 2)
+                Image(systemName: isOn.wrappedValue ? "checkmark.circle.fill" : "plus.circle")
+                    .font(.system(size: 13))
+                    .foregroundStyle(isOn.wrappedValue ? accent : .secondary.opacity(0.7))
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(isOn.wrappedValue ? accent.opacity(0.10) : MainPalette.fill)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(isOn.wrappedValue ? accent.opacity(0.35) : Color.primary.opacity(0.08), lineWidth: 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func panoramicStagePreview(for tab: ExpandedPanelTab) -> some View {
+        switch tab {
+        case .overview:
+            HStack(spacing: 8) {
+                panoramicZoneCard(title: isZH ? "时钟 · 天气" : "Clock · Weather", detail: "12:00 / 23°", tint: Color(red: 1.0, green: 0.62, blue: 0.04), width: 108)
+                panoramicZoneCard(title: isZH ? "点阵月历" : "Dot Calendar", detail: model.calendarController.weekStartsOnMonday ? (isZH ? "周一起始" : "Mon first") : (isZH ? "周日起始" : "Sun first"), tint: Color(red: 0.13, green: 0.77, blue: 0.37), width: 92)
+                panoramicZoneCard(title: isZH ? "AI 任务与配额核心" : "AI Tasks & Quotas", detail: isZH ? "实时任务 · 多服务配额环" : "Live tasks · Quota rings", tint: Color(red: 0.35, green: 0.84, blue: 1.0), width: nil)
+                panoramicZoneCard(title: isZH ? "迷你音乐" : "Mini Music", detail: isZH ? "封面 · 切歌" : "Cover · Controls", tint: Color(red: 1.0, green: 0.27, blue: 0.34), width: 146)
+            }
+        case .ai:
+            HStack(spacing: 8) {
+                panoramicZoneCard(title: isZH ? "实时 AI 任务指挥台" : "Live AI Tasks", detail: isZH ? "按下方「任务」每页条数与行样式渲染" : "Follows Tasks page size & row style", tint: Color(red: 0.35, green: 0.84, blue: 1.0), width: nil)
+                panoramicZoneCard(title: isZH ? "多服务配额仪表" : "Quota Gauges", detail: isZH ? "跟随下方配额环样式与周期设置" : "Follows quota style & periods", tint: Color(red: 0.92, green: 0.56, blue: 0.36), width: 250)
+            }
+        case .music:
+            HStack(spacing: 8) {
+                panoramicZoneCard(title: isZH ? "专辑封面 · 黑胶 · 播控" : "Cover · Vinyl · Controls", detail: model.musicController.showsVinylAnimation ? (isZH ? "黑胶旋转已开启" : "Vinyl spin ON") : (isZH ? "仅封面模式" : "Cover only"), tint: Color(red: 1.0, green: 0.27, blue: 0.34), width: 250)
+                panoramicZoneCard(title: isZH ? "多行滚动歌词舞台" : "Synced Lyrics Stage", detail: isZH ? "点击任意歌词行一键对齐时间轴" : "Click any line to sync offset", tint: Color(red: 0.58, green: 0.48, blue: 1.0), width: nil)
+            }
+        case .weather:
+            HStack(spacing: 8) {
+                panoramicZoneCard(title: isZH ? "主天气与城市" : "Hero Weather", detail: model.weatherController.snapshot?.cityName ?? (isZH ? "自动定位" : "Auto"), tint: Color(red: 1.0, green: 0.76, blue: 0.28), width: 186)
+                panoramicZoneCard(title: isZH ? "2×2 气象指标" : "2×2 Metrics", detail: isZH ? "体感 · 湿度 · 风速 · 温差" : "Feels · Humidity · Wind", tint: Color(red: 0.35, green: 0.78, blue: 1.0), width: 152)
+                panoramicZoneCard(title: isZH ? "未来 4 小时预报" : "4-Hour Forecast", detail: isZH ? "气温渐变指示柱" : "Temperature trend bars", tint: Color(red: 0.34, green: 0.88, blue: 0.74), width: nil)
+            }
+        case .calendar:
+            HStack(spacing: 8) {
+                panoramicZoneCard(title: isZH ? "双色时钟 · 农历" : "Live Clock · Lunar", detail: model.calendarController.uses24HourClock ? "24h" : "12h AM/PM", tint: Color(red: 1.0, green: 0.62, blue: 0.04), width: 162)
+                panoramicZoneCard(title: isZH ? "交互月历网格" : "Month Grid", detail: model.calendarController.weekStartsOnMonday ? (isZH ? "周一 ~ 周日" : "Mon–Sun") : (isZH ? "周日 ~ 周六" : "Sun–Sat"), tint: Color(red: 0.13, green: 0.77, blue: 0.37), width: 210)
+                panoramicZoneCard(title: isZH ? "系统日程时间轴" : "Upcoming Events", detail: isZH ? "EventKit 同步" : "EventKit sync", tint: Color(red: 0.35, green: 0.78, blue: 1.0), width: nil)
+            }
+        case .todo:
+            HStack(spacing: 8) {
+                panoramicZoneCard(title: isZH ? "快速新增与筛选" : "Quick Add & Filter", detail: isZH ? "回车创建 · 全部/未完成/已完成" : "All / Open / Done", tint: Color(red: 0.20, green: 0.80, blue: 0.46), width: 220)
+                panoramicZoneCard(title: isZH ? "待办任务滚动列表" : "Task Checklist", detail: isZH ? "纯本地持久化保存" : "Saved locally", tint: Color(red: 0.35, green: 0.84, blue: 1.0), width: nil)
+            }
+        case .focus:
+            HStack(spacing: 8) {
+                panoramicZoneCard(title: isZH ? "番茄专注计时器" : "Pomodoro Timer", detail: "\(model.focusToolsController.customFocusMinutes)m / \(model.focusToolsController.customBreakMinutes)m", tint: Color(red: 1.0, green: 0.45, blue: 0.28), width: 204)
+                panoramicZoneCard(title: isZH ? "系统监控" : "System Monitor", detail: "CPU · RAM · Battery", tint: Color(red: 0.24, green: 0.84, blue: 0.98), width: 158)
+                panoramicZoneCard(title: isZH ? "速记便签" : "Scratchpad", detail: isZH ? "即时自动保存" : "Auto-saved notes", tint: Color(red: 0.72, green: 0.54, blue: 1.0), width: nil)
+            }
+        case .shelf:
+            HStack(spacing: 8) {
+                panoramicZoneCard(title: isZH ? "拖放接收井" : "Drop Well", detail: isZH ? "支持拖至折叠岛自动展开" : "Auto-opens on drag", tint: Color(red: 0.62, green: 0.58, blue: 1.0), width: 186)
+                panoramicZoneCard(title: isZH ? "暂存文件画廊" : "Staged Files", detail: isZH ? "拖拽传出 · 一键隔空投送" : "Drag out · AirDrop", tint: Color(red: 0.37, green: 0.44, blue: 0.99), width: nil)
+            }
+        }
+    }
+
+    private func panoramicZoneCard(title: String, detail: String, tint: Color, width: CGFloat?) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 5) {
+                Circle().fill(tint).frame(width: 6, height: 6)
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Outline.label)
+                    .lineLimit(1)
+            }
+            Text(detail)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(Outline.secondary)
+                .lineLimit(2)
+            Spacer(minLength: 0)
+        }
+        .padding(10)
+        .frame(width: width, alignment: .topLeading)
+        .frame(maxWidth: width == nil ? .infinity : width, maxHeight: .infinity, alignment: .topLeading)
+        .background(Outline.block, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(tint.opacity(0.24), lineWidth: 1))
     }
 
     // MARK: Edits

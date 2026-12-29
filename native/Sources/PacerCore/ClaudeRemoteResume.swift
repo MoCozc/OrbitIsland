@@ -11,7 +11,7 @@ public enum ClaudeRemoteResume {
     }
 
     static func resourceData() -> Data? {
-        guard let url = Bundle.module.url(forResource: "claude_remote_resume", withExtension: "py"),
+        guard let url = PacerCoreResources.bundle.url(forResource: "claude_remote_resume", withExtension: "py"),
               let data = try? Data(contentsOf: url), !data.isEmpty else { return nil }
         return data
     }

@@ -149,8 +149,13 @@ struct IslandSurface: ViewModifier {
     }
     var shape: UnevenRoundedRectangle {
         let corners = radii
-        return UnevenRoundedRectangle(topLeadingRadius: corners.topLeft, bottomLeadingRadius: corners.bottomLeft,
-            bottomTrailingRadius: corners.bottomRight, topTrailingRadius: corners.topRight)
+        return UnevenRoundedRectangle(
+            topLeadingRadius: corners.topLeft,
+            bottomLeadingRadius: corners.bottomLeft,
+            bottomTrailingRadius: corners.bottomRight,
+            topTrailingRadius: corners.topRight,
+            style: .continuous
+        )
     }
     private var glassVisible: Bool { appearance.isGlass && !reduceTransparency && IslandAppearance.supportsLiquidGlass }
 
@@ -175,13 +180,15 @@ struct IslandSurface: ViewModifier {
             .opacity(motion?.alert?.surfaceOpacity ?? 1)
         }
             .overlay {
+                let alertShape = motion?.alert?.shape ?? 0
+                let rimVisibility = max(1 - black, 0.85 * alertShape)
                 ZStack {
                     IslandRimShape(corners: radii, sides: sides, inset: rim.width / 2).stroke(rim.ink, lineWidth: rim.width)
                     if let highlight = rim.highlight, sides.contains(.top) {
                         IslandTopHighlight(corners: radii, inset: rim.width + 0.5).stroke(highlight, lineWidth: 1)
                     }
                 }
-                .opacity((1 - black) * (1 - handle) * (motion?.alert?.surfaceOpacity ?? 1))
+                .opacity(rimVisibility * (1 - handle) * (motion?.alert?.surfaceOpacity ?? 1))
                 .allowsHitTesting(false).accessibilityHidden(true)
             }
             .clipShape(shape)

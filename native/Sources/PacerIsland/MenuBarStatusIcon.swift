@@ -116,9 +116,23 @@ struct MenuBarMiniBar: View {
 
     var body: some View {
         let items = snapshot.menuBarFace?.items ?? []
+        let hasMusic = model.musicController.shouldShowInCollapsedBar
+        let hasWeather = model.weatherController.shouldShowInCollapsedBar
+        let hasPomodoro = model.focusToolsController.shouldShowTimerInCollapsedBar
         HStack(spacing: MenuBarItemMetrics.gap) {
+            if hasPomodoro {
+                CompactPomodoroBadge(tools: model.focusToolsController, fontSize: MenuBarItemMetrics.fontSize)
+            }
+            if hasMusic {
+                CompactMusicLyricView(music: model.musicController, maxWidth: 96, fontSize: MenuBarItemMetrics.fontSize)
+            }
+            if hasWeather {
+                CompactWeatherView(weather: model.weatherController, fontSize: MenuBarItemMetrics.fontSize)
+            }
             if items.isEmpty {
-                Self.fallbackMark(snapshot)
+                if !hasMusic && !hasWeather && !hasPomodoro {
+                    Self.fallbackMark(snapshot)
+                }
             } else {
                 ForEach(items) { item in
                     CompactIslandComponent(model: model, component: item, snapshot: snapshot)
@@ -175,7 +189,7 @@ enum MenuBarStatusLabel {
     }
 
     static func text(running: Int, needsYou: Int, ended: Int, quotas: [String], language: AppLanguage = L10n.language) -> String {
-        var parts = ["Codex Pacer"]
+        var parts = ["OrbitIsland·环屿"]
         if running > 0 {
             parts.append(L10n.text(running == 1 ? "menu_bar.accessibility_running_one" : "activity.running_count", running, language: language))
         }

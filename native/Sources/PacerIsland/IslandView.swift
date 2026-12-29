@@ -63,9 +63,11 @@ struct IslandView: View {
     /// opens upward; the panel unfolds on the other side.
     private var centered: some View {
         let edge: Alignment = model.opensUp ? .bottom : .top, away: CGFloat = model.opensUp ? -1 : 1
+        let lockedHeaderWidth: CGFloat? = model.collapsedHeaderWidth > 0 ? model.collapsedHeaderWidth : nil
         return VStack(spacing: 0) {
             if !model.showsHiddenIsland || presentation.sample.header > 0 {
                 CompactIslandHeader(model: model, baseHeight: model.baseHeaderHeight, notchWidth: model.notchWidth)
+                    .frame(width: lockedHeaderWidth)
                     .blur(radius: presentation.sample.alert?.headerBlur ?? 0)
                     .opacity(presentation.sample.header)
                     .accessibilityHidden(model.showsHiddenIsland)
@@ -180,32 +182,121 @@ struct IslandExpandedContent: View {
         let sections = drawnSections
         let errorHolder = sections.first?.id
         return VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
-                if index > 0 {
-                    if Self.joins(section, after: sections[index - 1]) {
-                        Color.clear.frame(height: 14)
-                    } else {
-                        Hairline().padding(.horizontal, IslandMetrics.rowInset).padding(.vertical, 10)
+            if model.hasAnyWidgetEnabled {
+                IslandWidgetTabBar(
+                    model: model,
+                    selection: Binding(
+                        get: { model.activePanelTab },
+                        set: { model.selectPanelTab($0) }
+                    )
+                )
+                .padding(.bottom, 8)
+            }
+            if let toast = model.pomodoroCompletionToast {
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color(red: 1.0, green: 0.46, blue: 0.26))
+                    Text(toast)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(PacerPalette.primary)
+                        .lineLimit(1)
+                    Spacer(minLength: 6)
+                    Button {
+                        model.dismissPomodoroToast()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(PacerPalette.secondary)
+                            .frame(width: 18, height: 18)
+                            .background(Circle().fill(PacerPalette.overlay(0.10)))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(Color(red: 1.0, green: 0.46, blue: 0.26).opacity(0.16))
+                        .overlay(
+                            Capsule(style: .continuous)
+                                .strokeBorder(Color(red: 1.0, green: 0.46, blue: 0.26).opacity(0.35), lineWidth: 0.6)
+                        )
+                )
+                .padding(.horizontal, IslandMetrics.rowInset)
+                .padding(.bottom, 8)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+            Group {
+                if !model.hasAnyWidgetEnabled {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
+                            if index > 0 {
+                                if Self.joins(section, after: sections[index - 1]) {
+                                    Color.clear.frame(height: 14)
+                                } else {
+                                    Hairline().padding(.horizontal, IslandMetrics.rowInset).padding(.vertical, 10)
+                                }
+                            }
+                            IslandPanelSection(model: model, section: section, showsNavigationError: section.id == errorHolder)
+                        }
+                        if model.enabledProviders.isEmpty {
+                            Hairline().padding(.horizontal, IslandMetrics.rowInset).padding(.vertical, 10)
+                            HStack(spacing: 12) {
+                                Text(L10n.text("provider.none_enabled")).font(.system(size: 12)).foregroundStyle(PacerPalette.secondary)
+                                Spacer(minLength: 8)
+                                Button(L10n.text("common.open_settings")) { model.onSettings?(nil) }
+                                    .font(.system(size: 12, weight: .medium)).buttonStyle(.plain).foregroundStyle(PacerPalette.primary)
+                            }
+                            .padding(.horizontal, IslandMetrics.rowInset).padding(.vertical, 8)
+                        }
+                    }
+                } else {
+                    switch model.activePanelTab {
+                    case .overview:
+                        NookXHomeStage(model: model) { tab in
+                            model.selectPanelTab(tab)
+                        }
+                    case .ai:
+                        AIDashboardDetailView(model: model)
+                    case .music:
+                        MusicDetailView(music: model.musicController)
+                    case .weather:
+                        WeatherDetailView(weather: model.weatherController, openSettings: { model.onSettings?(.page(.widgets)) })
+                    case .calendar:
+                        CalendarDetailView(calendar: model.calendarController)
+                    case .todo:
+                        TodoDetailView(
+                            store: model.todoStore,
+                            onFocusText: { model.onFocusRequested?() },
+                            onEditingChanged: { model.isEditingWidgetInput = $0 }
+                        )
+                    case .focus:
+                        FocusToolsDetailView(
+                            tools: model.focusToolsController,
+                            onFocusText: { model.onFocusRequested?() },
+                            onEditingChanged: { model.isEditingWidgetInput = $0 }
+                        )
+                    case .shelf:
+                        FileShelfDetailView(shelf: model.fileShelfStore)
                     }
                 }
-                IslandPanelSection(model: model, section: section, showsNavigationError: section.id == errorHolder)
             }
-            if model.enabledProviders.isEmpty {
-                Hairline().padding(.horizontal, IslandMetrics.rowInset).padding(.vertical, 10)
-                HStack(spacing: 12) {
-                    Text(L10n.text("provider.none_enabled")).font(.system(size: 12)).foregroundStyle(PacerPalette.secondary)
-                    Spacer(minLength: 8)
-                    Button(L10n.text("common.open_settings")) { model.onSettings?(nil) }
-                        .font(.system(size: 12, weight: .medium)).buttonStyle(.plain).foregroundStyle(PacerPalette.primary)
-                }
-                .padding(.horizontal, IslandMetrics.rowInset).padding(.vertical, 8)
-            }
+            .id(model.activePanelTab)
+            .transition(
+                .asymmetric(
+                    insertion: .offset(x: CGFloat(model.panelTabDirection) * 26).combined(with: .opacity),
+                    removal: .offset(x: CGFloat(-model.panelTabDirection) * 26).combined(with: .opacity)
+                )
+            )
         }
         .padding(.top, topInset)
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .background(GeometryReader { geometry in
-            Color.clear.preference(key: ExpandedContentHeight.self, value: geometry.size.height)
+            Color.clear
+                .preference(key: ExpandedContentHeight.self, value: geometry.size.height)
+                .preference(key: ExpandedContentIdealWidth.self, value: model.hasAnyWidgetEnabled ? (model.isMenuBar ? 620 : 720) : 0)
         })
     }
 

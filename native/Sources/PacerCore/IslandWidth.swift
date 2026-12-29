@@ -11,7 +11,7 @@ public enum IslandWidth {
     /// Expanded bounds. The 404-point minimum keeps the content width of the
     /// earlier 440-point panel now that content aligns 15 points from the
     /// edge, so expanding from a narrower bar widens it less.
-    public static let expandedRange: ClosedRange<CGFloat> = 404...680
+    public static let expandedRange: ClosedRange<CGFloat> = 404...760
 
     /// Hardware-notch headers need equal wings so the camera gap stays centered.
     public static func desired(expanded: Bool, notchWidth: CGFloat, leading: CGFloat,

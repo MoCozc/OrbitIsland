@@ -1,12 +1,11 @@
 name: Bug report
-description: Report a reproducible bug in Codex Pacer
+description: Report a reproducible bug in OrbitIsland·环屿
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for reporting a bug. Please check the [user guide](https://github.com/RyanZhangNTU/codex-pacer/blob/main/docs/guide.md#troubleshooting) first.
-        Do not include credentials, account details or private task content in text, logs or screenshots.
+        Thanks for reporting a bug! Please do not include credentials, account details, or private task content in text, logs, or screenshots.
   - type: textarea
     id: summary
     attributes:
@@ -14,21 +13,12 @@ body:
       description: What went wrong?
     validations:
       required: true
-  - type: dropdown
-    id: platform
-    attributes:
-      label: Platform
-      options:
-        - macOS
-        - Windows
-    validations:
-      required: true
   - type: input
     id: environment
     attributes:
       label: Environment
-      description: Codex Pacer version, OS version, and Apple silicon, Intel, x64 or ARM64
-      placeholder: Codex Pacer 4.3.2, macOS 26.1, Apple silicon / Codex Pacer 4.3.2, Windows 11 24H2, x64
+      description: OrbitIsland version, macOS version, and Apple Silicon or Intel
+      placeholder: OrbitIsland 1.0.0, macOS 26.5, Apple Silicon
     validations:
       required: true
   - type: dropdown
@@ -37,27 +27,17 @@ body:
       label: Affected modules
       multiple: true
       options:
-        - Codex
-        - Claude Code
-        - DeepSeek Harness
-        - WorkBuddy
-        - WorkBuddy AI
-        - Antigravity
-        - Not related to a module
+        - OrbitIsland Home
+        - AI Command Center (Codex / Claude / DeepSeek / WorkBuddy / Antigravity)
+        - Music & Synced Lyrics
+        - Weather Panorama
+        - Calendar & Clock
+        - Todo List
+        - Pomodoro & System Monitor
+        - File Staging Shelf
+        - Collapsed Bar / Island Layout
     validations:
       required: true
-  - type: dropdown
-    id: source
-    attributes:
-      label: Task source
-      multiple: true
-      options:
-        - This Mac or PC
-        - SSH host
-        - WSL (Windows)
-        - Codex Remote Control
-        - Claude cloud Projects
-        - Not related to tasks
   - type: textarea
     id: steps
     attributes:
@@ -81,4 +61,4 @@ body:
     id: logs
     attributes:
       label: Logs or screenshots
-      description: Optional. Hide private task titles first; Settings → General → Hide Project Names helps. On Windows, if tasks stopped updating, attach the newest file from %LOCALAPPDATA%\CodexPacer\CrashLogs.
+      description: Optional. Hide private task titles first (Settings → General → Hide Project Names).

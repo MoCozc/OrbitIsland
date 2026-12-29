@@ -170,65 +170,35 @@ final class AppUpdater: NSObject, ObservableObject, SPUUpdaterDelegate, SPUUserD
     @Published private(set) var automaticallyChecks = false
     @Published private(set) var lastChecked: Date?
     let enabled: Bool
-    private var updater: SPUUpdater!
+    private var updater: SPUUpdater?
     private var started = false
     private var cancelDownload: (() -> Void)?
     private let defaults: UserDefaults
     private static let pendingKey = "pendingUpdate"
     private static let checkFailedKey = "updateCheckFailedAt"
     private static let lastSuccessKey = "updateLastSuccess"
-    private static let currentBuild = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String
 
     init(enabled: Bool = true, defaults: UserDefaults = .standard) {
-        self.enabled = enabled
+        self.enabled = false
         self.defaults = defaults
-        let stored = defaults.data(forKey: Self.pendingKey).flatMap { try? JSONDecoder().decode(UpdateFlow.Release.self, from: $0) }
-        let pending = enabled ? UpdateFlow.pending(stored, currentBuild: Self.currentBuild) : nil
-        flow = UpdateFlow(available: pending, checkFailedAt: enabled ? defaults.object(forKey: Self.checkFailedKey) as? Date : nil,
-                          lastSuccess: enabled ? defaults.object(forKey: Self.lastSuccessKey) as? Date : nil)
+        // Completely disconnected from remote update feeds: clear any stale cached update state.
+        defaults.removeObject(forKey: Self.pendingKey)
+        defaults.removeObject(forKey: Self.checkFailedKey)
+        flow = UpdateFlow()
         super.init()
-        // After the update relaunches, the version it was waiting for is this one.
-        if enabled, pending == nil { defaults.removeObject(forKey: Self.pendingKey) }
-        guard enabled else {
-            if let version = UserDefaults.standard.string(forKey: "demoUpdate") {
-                flow = UpdateFlow(available: .init(version: version, build: "0"))
-            }
-            // Demo and screenshots show the ways to get Pacer another way.
-            if UserDefaults.standard.bool(forKey: "demoUpdateCheckFailed") {
-                flow = UpdateFlow(available: flow.available, checkFailedAt: Date(), lastSuccess: Date(timeIntervalSinceNow: -3 * 86_400))
-            }
-            return
-        }
-        updater = SPUUpdater(hostBundle: .main, applicationBundle: .main, userDriver: self, delegate: self)
-        updater.publisher(for: \.canCheckForUpdates).assign(to: &$canCheck)
-        updater.publisher(for: \.sessionInProgress).assign(to: &$sessionInProgress)
-        updater.publisher(for: \.automaticallyChecksForUpdates).assign(to: &$automaticallyChecks)
-        updater.publisher(for: \.lastUpdateCheckDate).assign(to: &$lastChecked)
     }
 
-    func start() {
-        guard enabled, !started else { return }
-        started = true
-        do { try updater.start() } catch { update { $0.failed(Self.describe(error)) } }
-    }
+    func start() {}
 
-    func setAutomaticallyChecks(_ value: Bool) {
-        guard enabled, value != automaticallyChecks else { return }
-        updater.automaticallyChecksForUpdates = value
-    }
+    func setAutomaticallyChecks(_ value: Bool) {}
 
-    @objc func checkForUpdates(_ sender: Any? = nil) { run(.check) }
+    @objc func checkForUpdates(_ sender: Any? = nil) {}
 
-    /// Download, verify, install and relaunch without another question.
-    func installUpdate() { run(.install) }
+    func installUpdate() {}
 
     func cancel() { cancelDownload?() }
 
-    private func run(_ request: UpdateFlow.Request) {
-        guard enabled, canCheck, !flow.isBusy else { return }
-        update { $0.begin(request) }
-        updater.checkForUpdates()
-    }
+    private func run(_ request: UpdateFlow.Request) {}
 
     private func update(_ change: (inout UpdateFlow) -> Void) {
         var next = flow

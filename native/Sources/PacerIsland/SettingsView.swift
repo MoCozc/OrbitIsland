@@ -214,6 +214,7 @@ struct SettingsView: View {
         } else {
             switch pane {
             case .position: PageHeader(title: pane.title, subtitle: L10n.text("position.subtitle"))
+            case .widgets: PageHeader(title: pane.title, subtitle: L10n.text("main.subtitle.widgets"))
             case .remote: PageHeader(title: pane.title, subtitle: SettingsConnectionsPane.summaryText(model))
             case .notifications: PageHeader(title: pane.title, subtitle: L10n.text("main.subtitle.notifications"))
             case .collaboration: PageHeader(title: pane.title, subtitle: L10n.text("main.subtitle.collaboration"))
@@ -347,6 +348,16 @@ struct SettingsView: View {
             }
         case .appearance:
             SettingsAppearancePane(model: model, theme: $theme, appearance: $appearance, accent: $accent, barSize: $barSize, displayMode: displayMode)
+        case .widgets:
+            SettingsWidgetsPane(
+                model: model,
+                music: model.musicController,
+                weather: model.weatherController,
+                calendar: model.calendarController,
+                todo: model.todoStore,
+                focusTools: model.focusToolsController,
+                fileShelf: model.fileShelfStore
+            )
         case .position:
             SettingsPositionPane(model: model, displayMode: Binding(get: { displayMode }, set: { mode in
                 if mode.isMenuBar && !displayMode.isMenuBar && applyTask != nil { applyNow() }
@@ -385,11 +396,9 @@ struct SettingsView: View {
         case .remote:
             SettingsConnectionsPane(model: model, monitorSSH: $monitorSSH,
                 codexEnabled: moduleEnabled(.codex), claudeEnabled: moduleEnabled(.claude), antigravityEnabled: moduleEnabled(.antigravity))
-        case .about:
+        case .about, .support:
             SettingsAboutPane(updater: updater, automaticallyChecks: $automaticUpdateChecks, launchAtLogin: launchAtLogin,
                 onShowWelcome: onShowWelcome, openPane: { navigation.open($0) })
-        case .support:
-            SettingsSupportPane()
         case .collaboration:
             SettingsCollaborationPane(model: model, claudeEnabled: moduleEnabled(.claude), codexEnabled: moduleEnabled(.codex), openPane: { pane = $0 })
         case .modules:
@@ -410,13 +419,15 @@ struct SettingsView: View {
             SettingsCollapsedBarPane(model: model, layout: activeBarLayout,
                 selection: displayMode.isMenuBar ? $menuBarSelection : $collapsedSelection,
                 providers: AgentProvider.allCases.filter { moduleEnabled($0) }, openNotifications: { pane = .notifications },
+                openWidgets: { pane = .widgets },
                 menuBar: displayMode.isMenuBar)
         case .expandedPanel:
-            SettingsExpandedPanelPane(savedLayout: $panelLayout, options: $panelOptions, selection: $panelSelection,
+            SettingsExpandedPanelPane(model: model, savedLayout: $panelLayout, options: $panelOptions, selection: $panelSelection,
                 quotaStyle: $quotaStyle, showsAppButtons: $showsAppButtons,
                 providers: AgentProvider.allCases.filter { moduleEnabled($0) },
                 deepseekDetailed: DeepSeekPanelStyle.load() == .detailed,
                 openGeneral: { pane = .general }, openDeepSeek: { pane = .deepseek },
+                openWidgets: { pane = .widgets },
                 openModule: { pane = SettingsPane(provider: $0) }, credits: creditBinding)
         }
     }

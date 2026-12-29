@@ -18,7 +18,7 @@ package struct AntigravityRemoteIO: Sendable {
 /// when its stdin closes.
 enum AntigravityRemoteProbe {
     static let script: String = {
-        guard let url = Bundle.module.url(forResource: "antigravity_activity", withExtension: "py"),
+        guard let url = PacerCoreResources.bundle.url(forResource: "antigravity_activity", withExtension: "py"),
               let text = try? String(contentsOf: url, encoding: .utf8) else { return "" }
         return text
     }()
@@ -256,8 +256,8 @@ enum AntigravityRemoteProgress {
     }
 
     private static let resources: (installer: Data, reporter: Data)? = {
-        guard let installer = Bundle.module.url(forResource: "antigravity_remote_progress_setup", withExtension: "py").flatMap({ try? Data(contentsOf: $0) }),
-              let reporter = Bundle.module.url(forResource: "codex_progress_mcp", withExtension: "py").flatMap({ try? Data(contentsOf: $0) }),
+        guard let installer = PacerCoreResources.bundle.url(forResource: "antigravity_remote_progress_setup", withExtension: "py").flatMap({ try? Data(contentsOf: $0) }),
+              let reporter = PacerCoreResources.bundle.url(forResource: "codex_progress_mcp", withExtension: "py").flatMap({ try? Data(contentsOf: $0) }),
               !installer.isEmpty, !reporter.isEmpty else { return nil }
         return (installer, reporter)
     }()

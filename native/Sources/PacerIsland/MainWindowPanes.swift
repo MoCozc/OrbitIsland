@@ -626,8 +626,7 @@ struct SettingsNotificationsPane: View {
     }
 }
 
-/// About Pacer: What's New under the version card with updates, or Help.
-/// A check under way, an update to install or a check that failed opens What's New.
+/// Help page: comprehensive illustrated guide only (no remote update or changelog sections).
 struct SettingsAboutPane: View {
     @ObservedObject var updater: AppUpdater
     @Binding var automaticallyChecks: Bool
@@ -635,19 +634,8 @@ struct SettingsAboutPane: View {
     let onShowWelcome: () -> Void
     /// Turns the window to the page a highlight introduces.
     let openPane: (SettingsDestination) -> Void
-    @State private var tab = AboutTab.load()
 
     var body: some View {
-        MainSegmented(options: AboutTab.allCases.map { ($0, $0.title) }, selection: $tab, label: L10n.text("main.pane.about"))
-            .onChange(of: tab) { _, value in UserDefaults.standard.set(value.rawValue, forKey: AboutTab.defaultsKey) }
-            .onAppear { if AboutTab.showsUpdate(updater.flow) { tab = .whatsNew } }
-            .onChange(of: updater.flow) { old, new in if AboutTab.turnsToWhatsNew(from: old, to: new) { tab = .whatsNew } }
-        switch tab {
-        case .whatsNew:
-            // The version and its update check sit with the release notes, so Help fits without scrolling.
-            UpdateSettingsView(updater: updater, automaticallyChecks: $automaticallyChecks)
-            SettingsWhatsNewPane(launchAtLogin: launchAtLogin, openPane: openPane)
-        case .help: SettingsHelpPane(onShowWelcome: onShowWelcome, openPane: openPane)
-        }
+        SettingsHelpPane(onShowWelcome: onShowWelcome, openPane: openPane)
     }
 }

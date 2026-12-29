@@ -1,33 +1,31 @@
 # Contributing
 
-Thanks for helping improve Codex Pacer, a native macOS app written in SwiftUI and AppKit, with a Windows port that runs a WPF/.NET host over the same Swift Core engine.
+Thanks for helping improve **OrbitIsland·环屿** (based on the open-source [`codex-pacer`](https://github.com/RyanZhangNTU/codex-pacer) project), a native macOS app written in SwiftUI and AppKit.
 
 ## Before you start
 
-- Read the [user guide](docs/guide.md) to see how the app behaves today, and [development notes](docs/development.md) for architecture, data semantics and regression coverage.
-- AI coding agents should start with [AGENTS.md](AGENTS.md).
-- For larger changes, open an issue first so we can agree on the approach.
+- Read [README.md](README.md) (or [README.en.md](README.en.md)) to understand the 8-module panoramic Dynamic Island architecture and local setup.
+- For larger changes, open an issue first so we can align on the approach.
 
-## Workflow
+## Local Build & Packaging (macOS 14+, Swift 6+)
 
-1. Branch from `develop` and keep each branch focused on one change.
-2. On the Mac, build and test with Xcode 26 or later:
+```sh
+# Optional: create a persistent local signing certificate so Accessibility permissions survive rebuilds
+bash scripts/native/setup-local-signing.sh
 
-   ```sh
-   make test TEST_FILTER='CompletionInboxTests|SessionNameTests'  # suites your change affects
-   make build                                                     # an app for checking the UI
-   ```
+# Build release app bundle -> dist/OrbitIsland·环屿.app
+bash scripts/native/build-fast.sh
 
-   On Windows, use the scripts in [Windows shell development](docs/windows-shell.md) and [Windows engine development](docs/windows-engine.md).
+# Package distributable DMG -> dist/OrbitIsland-1.0.0-macOS.dmg
+bash scripts/native/build-dmg.sh
+```
 
-3. Check compiler warnings and try the changed behavior in the real app. `--demo` launches it with sample data.
-4. Update the docs when behavior or setup changes: the README and [user guide](docs/guide.md) describe features in plain language, while [development notes](docs/development.md) and the Windows docs hold the technical details.
-5. Open a pull request into `develop`, describing what changed and how you tested it, including the OS version and architecture. `main` only receives release promotions; packaging follows [releasing](docs/releasing.md).
+You can also run `--demo` on the built binary to launch with sample data.
 
 ## Privacy
 
-Never include credentials, account identifiers or private task content in issues, logs, screenshots or tests. Use synthetic data.
+Never include credentials, account identifiers, or private task content in issues, logs, or screenshots. Use synthetic data.
 
 ## Reporting problems
 
-Report bugs with the app and OS versions, the task source (this Mac or PC, SSH, WSL, Remote Control or Claude cloud Projects), reproduction steps and redacted screenshots. Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+Report bugs with the app version, macOS version, architecture (Apple Silicon / Intel), reproduction steps, and redacted screenshots. Report security vulnerabilities privately as described in [SECURITY.md](SECURITY.md).

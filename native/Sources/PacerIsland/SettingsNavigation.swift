@@ -124,6 +124,13 @@ enum SettingsDestination: Hashable {
         case .page(.general):
             keys = ["main.search.general", "settings.open_at_login", "settings.login_item_approval", "main.dock", "language.label",
                     "language.restart_hint", "settings.hide_projects"]
+        case .page(.widgets):
+            keys = ["main.search.widgets", "widgets.music.section", "widgets.weather.section", "widgets.todo.section",
+                    "widgets.music.collapsed_lyrics", "widgets.weather.location_mode", "widgets.todo.enable"]
+            labels += ["日历", "农历", "时钟", "番茄钟", "专注", "系统监控", "CPU", "内存", "电池", "速记", "便签",
+                       "暂存", "文件", "AirDrop", "触控板", "双指", "滑动", "黑胶", "歌词偏移",
+                       "Calendar", "Lunar", "Clock", "Pomodoro", "Focus", "System", "Memory", "Battery", "Scratchpad",
+                       "Shelf", "File", "Swipe", "Trackpad", "Vinyl", "Shortcuts"]
         case .page(let pane):
             if let provider = pane.provider, !HarnessRegistry.legacyIDs.contains(provider) {
                 keys = ["main.search.local_harness"]

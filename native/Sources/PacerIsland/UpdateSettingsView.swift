@@ -7,6 +7,7 @@ struct UpdateSettingsView: View {
     @ObservedObject var updater: AppUpdater
     @Binding var automaticallyChecks: Bool
     private static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+    private var isZH: Bool { L10n.language == .simplifiedChinese }
 
     var body: some View {
         MainCard {
@@ -15,27 +16,24 @@ struct UpdateSettingsView: View {
                     .frame(width: 48, height: 48).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text("Codex Pacer").font(.system(size: 18, weight: .bold))
+                        Text("OrbitIsland·环屿").font(.system(size: 18, weight: .bold))
                         if let version = Self.version { Text(version).font(.system(size: 18)).foregroundStyle(.secondary).monospacedDigit() }
+                        Text(isZH ? "本地定制版" : "Local Custom")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(MainPalette.fill, in: Capsule())
                     }
                     .accessibilityElement(children: .combine)
-                    // The panel below says what went wrong and what to do instead.
-                    if updater.flow.failure == nil { UpdateStatus(updater: updater, idleText: idleText) }
+                    Text(isZH ? "已断开远程更新连接，独立本地运行。" : "Disconnected from remote updates. Running locally.")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
-                if updater.flow.failure == nil { UpdateActions(updater: updater, showsCheck: true) }
             }
             .padding(.vertical, 6)
-            if let failure = updater.flow.failure { UpdateFailurePanel(updater: updater, failure: failure) }
-            CardToggle(title: L10n.text("updates.automatic"), isOn: $automaticallyChecks).disabled(!updater.enabled)
-                .help(L10n.text("updates.policy"))
         }
-    }
-
-    private var idleText: String? {
-        if let release = updater.flow.available { return L10n.text("main.update.available", release.version) }
-        if !updater.enabled { return L10n.text("updates.demo_disabled") }
-        return updater.lastChecked.map { L10n.text("updates.last_check", L10n.date($0)) }
     }
 }
 
@@ -196,24 +194,7 @@ struct UpdateFailurePanel: View {
                 Spacer(minLength: 8)
                 retry
             }
-            VStack(spacing: 0) {
-                UpdateRouteRow(symbol: "arrow.down.circle", title: L10n.text("update.route.github"), detail: githubDetail) {
-                    openButton(ProjectSupport.latestRelease)
-                }
-                Divider()
-                UpdateRouteRow(symbol: "globe.asia.australia", title: L10n.text("update.route.mirror"),
-                               detail: L10n.text("update.route.mirror_detail")) {
-                    openButton(ProjectSupport.downloadMirror)
-                }
-                Divider()
-                UpdateRouteRow(symbol: "person.2", title: L10n.text("update.route.qq", ProjectSupport.qqGroupNumber),
-                               detail: L10n.text("update.route.qq_detail")) {
-                    QQCopyButton()
-                    if let code = ProjectSupport.qqGroupCode() { SupportCodeButton(code: code, expands: false) }
-                }
-            }
-            .padding(.horizontal, 12)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(MainPalette.cardBorder))
+            EmptyView()
             Text(L10n.text("update.failure.install_mac")).font(.system(size: 11.5)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }

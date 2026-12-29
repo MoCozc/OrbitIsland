@@ -10,6 +10,7 @@ struct SettingsCollapsedBarPane: View {
     @Binding var selection: CompactBarConfiguration.Item?
     let providers: [AgentProvider]
     let openNotifications: () -> Void
+    var openWidgets: () -> Void = {}
     var menuBar = false
     static let inspectorAnchor = "quotaComponent"
 
@@ -82,10 +83,74 @@ struct SettingsCollapsedBarPane: View {
                         libraryGroup(group.label) { tiles(in: group, library: library) }
                     }
                 }
+                extendedWidgetsGroup
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
             .mainCardSurface()
+        }
+    }
+
+    private var extendedWidgetsGroup: some View {
+        let isZH = L10n.language == .simplifiedChinese
+        let musicPlaced = model.musicController.isEnabled && model.musicController.showsCollapsedLyrics
+        let weatherPlaced = model.weatherController.isEnabled && model.weatherController.showsInCollapsedBar
+        let timerPlaced = model.focusToolsController.isEnabled && model.focusToolsController.showsTimerInCollapsedBar
+        return libraryGroup(isZH ? "灵动扩展（同步自小组件）" : "Extended Widgets") {
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)],
+                      alignment: .leading, spacing: 6) {
+                LibraryTile(
+                    label: isZH ? "实时歌词" : "Live Lyrics",
+                    symbol: "music.note",
+                    placed: musicPlaced,
+                    selected: false,
+                    addLabel: isZH ? "在折叠栏显示歌词" : "Show lyrics in bar",
+                    removeLabel: isZH ? "从折叠栏隐藏歌词" : "Hide lyrics in bar",
+                    select: openWidgets,
+                    toggle: {
+                        if musicPlaced {
+                            model.musicController.showsCollapsedLyrics = false
+                        } else {
+                            model.musicController.isEnabled = true
+                            model.musicController.showsCollapsedLyrics = true
+                        }
+                    }
+                )
+                LibraryTile(
+                    label: isZH ? "实时天气" : "Weather",
+                    symbol: "cloud.sun.fill",
+                    placed: weatherPlaced,
+                    selected: false,
+                    addLabel: isZH ? "在折叠栏显示天气" : "Show weather in bar",
+                    removeLabel: isZH ? "从折叠栏隐藏天气" : "Hide weather in bar",
+                    select: openWidgets,
+                    toggle: {
+                        if weatherPlaced {
+                            model.weatherController.showsInCollapsedBar = false
+                        } else {
+                            model.weatherController.isEnabled = true
+                            model.weatherController.showsInCollapsedBar = true
+                        }
+                    }
+                )
+                LibraryTile(
+                    label: isZH ? "番茄钟倒计时" : "Focus Timer",
+                    symbol: "timer",
+                    placed: timerPlaced,
+                    selected: false,
+                    addLabel: isZH ? "在折叠栏显示倒计时" : "Show timer in bar",
+                    removeLabel: isZH ? "从折叠栏隐藏倒计时" : "Hide timer in bar",
+                    select: openWidgets,
+                    toggle: {
+                        if timerPlaced {
+                            model.focusToolsController.showsTimerInCollapsedBar = false
+                        } else {
+                            model.focusToolsController.isEnabled = true
+                            model.focusToolsController.showsTimerInCollapsedBar = true
+                        }
+                    }
+                )
+            }
         }
     }
 

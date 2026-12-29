@@ -15,7 +15,7 @@ struct SettingsPane: RawRepresentable, Hashable, Identifiable {
     }
 
     static let overview = Self("overview"), history = Self("history"), codex = Self("codex"), claude = Self("claude"), deepseek = Self("deepseek")
-    static let remote = Self("remote"), appearance = Self("appearance"), position = Self("position")
+    static let remote = Self("remote"), widgets = Self("widgets"), appearance = Self("appearance"), position = Self("position")
     static let layout = Self("layout")
     static let notifications = Self("notifications"), general = Self("general"), about = Self("about"), support = Self("support")
     static let modules = Self("modules"), collaboration = Self("collaboration")
@@ -25,9 +25,9 @@ struct SettingsPane: RawRepresentable, Hashable, Identifiable {
     /// the module library holds the rest.
     static func groups(services: [AgentProvider]) -> [[Self]] {
         [[.overview, .history], services.map(Self.init(provider:)) + [.modules, .collaboration, .remote],
-         [.appearance, .position, .layout, .notifications, .general]]
+         [.widgets, .appearance, .position, .layout, .notifications, .general]]
     }
-    static func pages(services: [AgentProvider]) -> [Self] { groups(services: services).flatMap { $0 } + [.about, .support] }
+    static func pages(services: [AgentProvider]) -> [Self] { groups(services: services).flatMap { $0 } + [.about] }
     var id: String { rawValue }
 
     init?(rawValue: String) {
@@ -66,6 +66,7 @@ struct SettingsPane: RawRepresentable, Hashable, Identifiable {
         case .claude: AgentProvider.claude.displayName
         case .deepseek: AgentProvider.deepseek.displayName
         case .remote: L10n.text("main.pane.remote")
+        case .widgets: L10n.text("main.pane.widgets")
         case .modules: L10n.text("main.pane.modules")
         case .collaboration: L10n.text("main.pane.collaboration")
         case .position: L10n.text("main.pane.position_expand")
@@ -73,7 +74,7 @@ struct SettingsPane: RawRepresentable, Hashable, Identifiable {
         case .layout: L10n.text("layout.arrangement")
         case .notifications: L10n.text("main.pane.notifications")
         case .general: L10n.text("settings.pane.general")
-        case .about: L10n.text("main.pane.about")
+        case .about: L10n.text("settings.pane.help")
         case .support: L10n.text("main.pane.support")
         default: harness?.settingsTitle ?? rawValue
         }
@@ -88,6 +89,7 @@ struct SettingsPane: RawRepresentable, Hashable, Identifiable {
         case .claude: AgentProvider.claude.glyph
         case .deepseek: AgentProvider.deepseek.glyph
         case .remote: "server.rack"
+        case .widgets: "sparkles.rectangle.stack"
         case .modules: "square.on.square"
         case .collaboration: "arrow.triangle.branch"
         case .appearance: "circle.lefthalf.filled"
@@ -95,7 +97,7 @@ struct SettingsPane: RawRepresentable, Hashable, Identifiable {
         case .layout: "rectangle.split.1x2"
         case .notifications: "bell"
         case .general: "gearshape"
-        case .about: "info.circle"
+        case .about: "questionmark.circle"
         case .support: "heart"
         default: harness?.glyph ?? "circle"
         }
@@ -119,6 +121,7 @@ struct SettingsPane: RawRepresentable, Hashable, Identifiable {
         case .layout: Color(red: 0.2, green: 0.22, blue: 0.27)
         case .notifications: Color(red: 1, green: 0.3, blue: 0.29)
         case .remote: Color(red: 0.16, green: 0.5, blue: 1)
+        case .widgets: Color(red: 0.14, green: 0.68, blue: 0.58)
         case .collaboration: Color(red: 0.1, green: 0.62, blue: 0.6)
         case .support: Color(red: 0.96, green: 0.36, blue: 0.42)
         case .overview, .history, .general, .about, .modules: Color(white: 0.52)
@@ -325,21 +328,10 @@ struct MainWindowSidebar: View {
                         .frame(width: 22, height: 22).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 0) {
                         Text(SettingsPane.about.title).font(.system(size: 13))
-                        if let updateVersion {
-                            Text(L10n.text("main.update.sidebar", updateVersion)).font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(accent).monospacedDigit()
-                        } else if updateCheckFailed {
-                            Text(L10n.text("update.failure.sidebar")).font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(MainPalette.attention)
-                        } else {
-                            Text(Self.version ?? L10n.text("build.development")).font(.system(size: 11))
-                                .foregroundStyle(.secondary).monospacedDigit()
-                        }
+                        Text(Self.version ?? L10n.text("build.development")).font(.system(size: 11))
+                            .foregroundStyle(.secondary).monospacedDigit()
                     }
                     Spacer(minLength: 4)
-                    if updateVersion != nil || updateCheckFailed {
-                        Circle().fill(updateVersion != nil ? accent : MainPalette.attention).frame(width: 7, height: 7).accessibilityHidden(true)
-                    }
                 }
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .background(aboutSelected ? Color.primary.opacity(0.09) : .clear, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
@@ -347,7 +339,6 @@ struct MainWindowSidebar: View {
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(aboutSelected ? .isSelected : [])
-            row(.page(.support))
         }
     }
 }

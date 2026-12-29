@@ -18,10 +18,12 @@ def main():
                version / "Autoupdate", version / "Updater.app", framework]
     for item in helpers:
         command = ["codesign", "--force", "--sign", identity]
-        if identity != "-":
+        if identity.startswith("Developer ID"):
             command += ["--options", "runtime", "--timestamp"]
             if item.name == "Downloader.xpc":
                 command += ["--preserve-metadata=entitlements"]
+        elif identity != "-":
+            command += ["--timestamp=none"]
         subprocess.run(command + [str(item)], check=True)
     subprocess.run(["codesign", "--verify", "--deep", "--strict", str(framework)], check=True)
 

@@ -274,6 +274,70 @@ final class IslandModel: ObservableObject {
     private var installation: ProviderInstallationDetection
     private let installationOverride: ProviderInstallationDetection?
     let defaults: UserDefaults
+    let musicController: MusicPlaybackController
+    let weatherController: WeatherController
+    let calendarController: CalendarClockController
+    let todoStore: TodoStore
+    let focusToolsController: FocusToolsController
+    let fileShelfStore: FileShelfStore
+    static let trackpadSwipeEnabledKey = "widgetTrackpadSwipeEnabled"
+    static let trackpadSwipeReversedKey = "widgetTrackpadSwipeReversed"
+    static let rememberLastPanelTabKey = "widgetRememberLastPanelTab"
+
+    @Published var isEditingWidgetInput = false
+    @Published var activePanelTab: ExpandedPanelTab = .overview
+    @Published var panelTabDirection: Int = 1
+    @Published var collapsedHeaderWidth: CGFloat = 0
+    @Published var pomodoroCompletionToast: String?
+    private var pomodoroToastWork: DispatchWorkItem?
+    @Published var trackpadSwipeEnabled: Bool {
+        didSet { defaults.set(trackpadSwipeEnabled, forKey: Self.trackpadSwipeEnabledKey) }
+    }
+    @Published var trackpadSwipeReversed: Bool {
+        didSet { defaults.set(trackpadSwipeReversed, forKey: Self.trackpadSwipeReversedKey) }
+    }
+    @Published var rememberLastPanelTab: Bool {
+        didSet { defaults.set(rememberLastPanelTab, forKey: Self.rememberLastPanelTabKey) }
+    }
+    var hasAnyWidgetEnabled: Bool {
+        musicController.isEnabled
+            || weatherController.isEnabled
+            || calendarController.isEnabled
+            || todoStore.isEnabled
+            || focusToolsController.isEnabled
+            || fileShelfStore.isEnabled
+    }
+    var availablePanelTabs: [ExpandedPanelTab] {
+        var tabs: [ExpandedPanelTab] = [.overview, .ai]
+        if musicController.isEnabled { tabs.append(.music) }
+        if weatherController.isEnabled { tabs.append(.weather) }
+        if calendarController.isEnabled { tabs.append(.calendar) }
+        if todoStore.isEnabled { tabs.append(.todo) }
+        if focusToolsController.isEnabled { tabs.append(.focus) }
+        if fileShelfStore.isEnabled { tabs.append(.shelf) }
+        return tabs
+    }
+    func selectPanelTab(_ tab: ExpandedPanelTab) {
+        let tabs = availablePanelTabs
+        guard tabs.contains(tab), tab != activePanelTab else { return }
+        if let oldIdx = tabs.firstIndex(of: activePanelTab), let newIdx = tabs.firstIndex(of: tab) {
+            panelTabDirection = newIdx >= oldIdx ? 1 : -1
+        }
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+            activePanelTab = tab
+        }
+    }
+    func stepPanelTab(by delta: Int) {
+        let tabs = availablePanelTabs
+        guard tabs.count > 1, let current = tabs.firstIndex(of: activePanelTab) else { return }
+        let next = current + delta
+        guard tabs.indices.contains(next) else { return }
+        panelTabDirection = delta >= 0 ? 1 : -1
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+            activePanelTab = tabs[next]
+        }
+    }
     private var modules = ProviderModules()
     var quota: QuotaSnapshot? {
         get { providerQuota(selectedProvider) }
@@ -1484,7 +1548,8 @@ final class IslandModel: ObservableObject {
         if islandHideMode == .never || !attentionRequests.isEmpty || activities.contains(where: { $0.phase == .waitingForInput }) {
             hidden = false
         } else {
-            hidden = islandHideMode == .always || !taskGroups.contains { $0.isRunning || completionInbox.isUnread($0.primary) }
+            let musicActive = islandHideMode == .idle && (musicController.shouldShowInCollapsedBar || focusToolsController.shouldShowTimerInCollapsedBar)
+            hidden = islandHideMode == .always || (!musicActive && !taskGroups.contains { $0.isRunning || completionInbox.isUnread($0.primary) })
         }
         guard hidden != hidesWhenAttached else { return }
         hidesWhenAttached = hidden
@@ -2360,10 +2425,20 @@ final class IslandModel: ObservableObject {
          codexHooks: CodexHookHostDependencies? = nil,
          playTaskAlertSound: @escaping (String) -> Void = MacTaskAlertSound.play) {
         self.defaults = defaults
+        let visualDemo = demo && demoArguments != nil
+        self.musicController = MusicPlaybackController(defaults: defaults, demo: visualDemo)
+        self.weatherController = WeatherController(defaults: defaults, demo: visualDemo)
+        self.calendarController = CalendarClockController(defaults: defaults, demo: visualDemo)
+        self.todoStore = TodoStore(defaults: defaults, demo: visualDemo)
+        self.focusToolsController = FocusToolsController(defaults: defaults, demo: visualDemo)
+        self.fileShelfStore = FileShelfStore(defaults: defaults, demo: visualDemo)
         self.codexHookDependencies = codexHooks
         self.antigravityAppSettings = antigravityAppSettings
         sshMonitoring = SSHHostMonitoring(defaults: defaults)
         expandMode = defaults.string(forKey: IslandExpandMode.defaultsKey).flatMap(IslandExpandMode.init(rawValue:)) ?? .hover
+        trackpadSwipeEnabled = defaults.object(forKey: Self.trackpadSwipeEnabledKey) as? Bool ?? true
+        trackpadSwipeReversed = defaults.bool(forKey: Self.trackpadSwipeReversedKey)
+        rememberLastPanelTab = defaults.bool(forKey: Self.rememberLastPanelTabKey)
         islandHideMode = .load(from: defaults)
         isMenuBar = IslandDisplayMode.load(from: defaults).isMenuBar && !(demo && demoArguments?.contains("--demo-notch") == true)
         islandAlertPopups = defaults.object(forKey: "islandAlertPopups") as? Bool ?? true
@@ -2418,12 +2493,41 @@ final class IslandModel: ObservableObject {
         if demo { makeDemo() }
         compactLayout = loadCompactConfiguration()
         menuBarLayout = MenuBarLayout.load(from: defaults, enabled: Set(enabledProviders))
+        let widgetChanged: @MainActor () -> Void = { [weak self] in
+            guard let self else { return }
+            if (self.activePanelTab == .music && !self.musicController.isEnabled)
+                || (self.activePanelTab == .weather && !self.weatherController.isEnabled)
+                || (self.activePanelTab == .calendar && !self.calendarController.isEnabled)
+                || (self.activePanelTab == .todo && !self.todoStore.isEnabled)
+                || (self.activePanelTab == .focus && !self.focusToolsController.isEnabled)
+                || (self.activePanelTab == .shelf && !self.fileShelfStore.isEnabled) {
+                self.activePanelTab = .overview
+            }
+            self.updateCollapsedVisibility()
+            self.objectWillChange.send()
+            self.onLayoutChange?()
+        }
+        musicController.onChange = widgetChanged
+        weatherController.onChange = widgetChanged
+        calendarController.onChange = widgetChanged
+        todoStore.onChange = widgetChanged
+        focusToolsController.onChange = widgetChanged
+        focusToolsController.onSessionCompleted = { [weak self] wasBreak in
+            self?.handlePomodoroSessionCompleted(wasBreak: wasBreak)
+        }
+        fileShelfStore.onChange = widgetChanged
         updateCollapsedVisibility()
     }
 
     func start() {
         let plan = lifecycle.start()
         guard !plan.actions.isEmpty else { return }
+        if !demo || demoArguments != nil {
+            musicController.start()
+            weatherController.start()
+            calendarController.start()
+            focusToolsController.startMonitoring()
+        }
         if demo, let sample = DemoAlert(arguments: demoArguments) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.popDemoAlert(sample) }
         }
@@ -2469,12 +2573,17 @@ final class IslandModel: ObservableObject {
                 guard let self, !self.stopped else { return }
                 await ClaudeSSHDiscovery.shared.invalidateRoutes()
                 self.requestSSHReconnect()
+                self.weatherController.refresh(force: false)
             }
         }
     }
     func prepareForSleep() async {
         let plan = lifecycle.prepareForSleep()
         guard plan.actions.contains(.suspendSources) else { return }
+        musicController.stop()
+        weatherController.stop()
+        calendarController.stop()
+        focusToolsController.stopMonitoring()
         sleepGeneration += 1
         // Credits stay through sleep; a failed read after waking dims them, and notices stay as they were.
         dismissAlert()
@@ -2515,6 +2624,10 @@ final class IslandModel: ObservableObject {
         redrawClock(); performLifecycle(plan)
         scheduleClock()
         syncCodexHooks(.wake)
+        musicController.start()
+        weatherController.start()
+        calendarController.start()
+        focusToolsController.startMonitoring()
     }
     /// Elapsed times, countdowns and rate expiry change with time alone.
     func redrawClock(_ date: Date = Date()) { now = date; objectWillChange.send() }
@@ -2522,8 +2635,16 @@ final class IslandModel: ObservableObject {
         guard !value || !interactionSuspended else { return }
         let hadFeedback = hiddenHoverFeedback || alert != nil
         dismissAlert(layout: false)
+        if value && alertTaskID != nil { activePanelTab = .ai }
         if !value, alertTaskID != nil { alertTaskID = nil }
-        if !value { alertHandoff = false }
+        if !value {
+            alertHandoff = false
+            isEditingWidgetInput = false
+            pomodoroToastWork?.cancel()
+            pomodoroToastWork = nil
+            if pomodoroCompletionToast != nil { pomodoroCompletionToast = nil }
+            if !rememberLastPanelTab && activePanelTab != .overview { activePanelTab = .overview }
+        }
         cancelHover()
         guard expanded != value else {
             if hadFeedback { onLayoutChange?() }
@@ -2565,7 +2686,7 @@ final class IslandModel: ObservableObject {
                 hiddenHoverFeedback = false
                 onLayoutChange?()
             }
-            guard expanded, !pinned else { return }
+            guard expanded, !pinned, !isEditingWidgetInput else { return }
             work = DispatchWorkItem { [weak self] in self?.closeAfterHover() }
         }
         hoverWork = work
@@ -2575,6 +2696,7 @@ final class IslandModel: ObservableObject {
     /// opened the panel, so moving from the alert to the panel keeps it open;
     /// once it leaves both, the usual 0.4 s close follows.
     func closeAfterHover(held: Bool = false) {
+        guard !isEditingWidgetInput else { return }
         let inside = alertHandoff && pointerInAlertArea()
         guard inside || held else { setExpanded(false); return }
         let work = DispatchWorkItem { [weak self] in
@@ -2593,6 +2715,63 @@ final class IslandModel: ObservableObject {
     }
     /// A published write redraws every view even when the value is unchanged.
     func close() { if pinned { pinned = false }; setExpanded(false) }
+
+    func dismissPomodoroToast() {
+        pomodoroToastWork?.cancel()
+        pomodoroToastWork = nil
+        if pomodoroCompletionToast != nil {
+            withAnimation(.easeOut(duration: 0.18)) {
+                pomodoroCompletionToast = nil
+            }
+            onLayoutChange?()
+        }
+    }
+
+    private func handlePomodoroSessionCompleted(wasBreak: Bool) {
+        let isZH = L10n.language == .simplifiedChinese
+        let title = wasBreak
+            ? (isZH ? "休息结束" : "Break Finished")
+            : (isZH ? "专注完成" : "Focus Session Complete")
+        let detail = wasBreak
+            ? (isZH ? "准备好开始下一轮专注了吗？" : "Ready for your next focus session?")
+            : (isZH ? "已完成一轮番茄钟，站起来放松一下吧" : "Nice work — time for a short break")
+        let notice = IslandNotice(
+            id: "pomodoro-\(Int(Date().timeIntervalSince1970))",
+            kind: .completed,
+            title: title,
+            detail: detail
+        )
+        notifications.deliver(notice)
+
+        let bannerText = "\(title) · \(detail)"
+        let autoOpened = !expanded && !pinned && !isMenuBar && islandAlertPopups && !interactionSuspended
+        pomodoroToastWork?.cancel()
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+            pomodoroCompletionToast = bannerText
+        }
+        if autoOpened {
+            if focusToolsController.isEnabled {
+                activePanelTab = .focus
+            }
+            setExpanded(true)
+            // Keep toast visible right after setExpanded(true)
+            pomodoroCompletionToast = bannerText
+        }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pomodoroToastWork = nil
+            withAnimation(.easeOut(duration: 0.2)) {
+                self.pomodoroCompletionToast = nil
+            }
+            if autoOpened && !self.pinned && !self.islandPointerInside {
+                self.setExpanded(false)
+            } else {
+                self.onLayoutChange?()
+            }
+        }
+        pomodoroToastWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6.0, execute: work)
+    }
     private func navigationScope(for activity: SessionActivity) -> String? {
         if let value = localHarnessActivities[activity.provider] { return value.scope }
         return activity.claudeCloud == nil ? nil : claudeCloudNavigationScope
@@ -2717,6 +2896,8 @@ final class IslandModel: ObservableObject {
     func refreshQuota() {
         for provider in localQuotaCoordinators.keys { refreshLocalQuota(provider, force: true) }
         refreshOtherQuotas()
+        weatherController.refresh(force: true)
+        musicController.pollNow()
     }
     private func refreshOtherQuotas() {
         refreshCodexQuota()
@@ -3645,6 +3826,10 @@ final class IslandModel: ObservableObject {
         flushDeepSeekHistory()
         let plan = lifecycle.shutdown()
         guard plan.actions.contains(.stopSources) else { return }
+        musicController.stop()
+        weatherController.stop()
+        calendarController.stop()
+        focusToolsController.stopMonitoring()
         harnessAccounts.values.forEach { $0.stop() }
         desktopApplicationScan?.cancel()
         dismissAlert(); clock?.invalidate(); clock = nil; cancelHover()

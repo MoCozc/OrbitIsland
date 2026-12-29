@@ -9,7 +9,6 @@ import SwiftUI
 struct WhatsNewView: View {
     static let width: CGFloat = 480
     private static let margin: CGFloat = 26
-    private static let repository = "https://github.com/RyanZhangNTU/codex-pacer"
 
     let version: String
     let releases: [WhatsNew.Release]
@@ -96,16 +95,7 @@ struct WhatsNewView: View {
                     .buttonStyle(MainButtonStyle(prominent: true, height: 34))
                     .keyboardShortcut(.defaultAction)
             }
-            Button {
-                if let url = URL(string: Self.repository + "/releases/tag/v" + version) { NSWorkspace.shared.open(url) }
-            } label: {
-                HStack(spacing: 3) {
-                    Text(L10n.text("whats_new.release_notes"))
-                    Image(systemName: "arrow.up.right").font(.system(size: 9.5, weight: .semibold)).accessibilityHidden(true)
-                }
-                .font(.system(size: 12)).foregroundStyle(.secondary).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            EmptyView()
         }
         .padding(.horizontal, Self.margin).padding(.top, 6).padding(.bottom, 22)
         .fixedSize(horizontal: false, vertical: true)

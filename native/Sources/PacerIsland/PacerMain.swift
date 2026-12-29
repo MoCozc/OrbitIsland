@@ -5,7 +5,7 @@ import SwiftUI
 import PacerCore
 import UserNotifications
 
-private let showExistingIsland = Notification.Name("com.codexpacer.island.showExistingInstance")
+private let showExistingIsland = Notification.Name("com.orbitisland.showExistingInstance")
 
 @main
 enum PacerMain {
@@ -60,6 +60,7 @@ enum PacerMain {
             Task.detached { await diagnoseTask(); exit(0) }
             dispatchMain()
         }
+        if CommandLine.arguments.contains("--diagnose-netease") { print(MediaDetector.diagnoseNetEase()); return }
         if CommandLine.arguments.contains("--diagnose-events") {
             Task.detached { await diagnoseEvents(); exit(0) }
             dispatchMain()
@@ -69,6 +70,13 @@ enum PacerMain {
             dispatchMain()
         }
         let defaults = UserDefaults.standard
+        if !defaults.bool(forKey: "orbitIslandMigratedLegacyDefaults"),
+           let legacy = defaults.persistentDomain(forName: "com.codexpacer.app"), !legacy.isEmpty {
+            for (k, v) in legacy where defaults.object(forKey: k) == nil {
+                defaults.set(v, forKey: k)
+            }
+            defaults.set(true, forKey: "orbitIslandMigratedLegacyDefaults")
+        }
         let appData = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("CodexPacerIsland", isDirectory: true)
         let domain = Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName

@@ -4,7 +4,6 @@ import SwiftUI
 /// The newest update note in full, with the same highlights and switches as
 /// the once-per-update note, then every earlier one folded to a line.
 struct SettingsWhatsNewPane: View {
-    private static let releaseNotes = URL(string: "https://github.com/RyanZhangNTU/codex-pacer/releases")!
     @ObservedObject var launchAtLogin: LaunchAtLoginPreference
     /// Turns the window to the page a highlight introduces.
     let openPane: (SettingsDestination) -> Void
@@ -13,7 +12,7 @@ struct SettingsWhatsNewPane: View {
     var body: some View {
         let history = WhatsNew.history(upTo: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
         if let latest = history.first {
-            LatestRelease(release: latest, notes: Self.releaseNotes, launchAtLogin: launchAtLogin, openPane: openPane)
+            LatestRelease(release: latest, notes: nil, launchAtLogin: launchAtLogin, openPane: openPane)
         }
         if history.count > 1 {
             MainCard(title: L10n.text("whats_new.earlier")) {
@@ -31,7 +30,7 @@ struct SettingsWhatsNewPane: View {
 /// notes one click away.
 private struct LatestRelease: View {
     let release: WhatsNew.Release
-    let notes: URL
+    let notes: URL?
     @ObservedObject var launchAtLogin: LaunchAtLoginPreference
     let openPane: (SettingsDestination) -> Void
 
@@ -41,13 +40,15 @@ private struct LatestRelease: View {
                 Text(L10n.text("whats_new.version", release.version)).font(.system(size: 15, weight: .semibold))
                     .monospacedDigit().accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
-                Link(destination: notes) {
-                    HStack(spacing: 3) {
-                        Text(L10n.text("whats_new.release_notes"))
-                        Image(systemName: "arrow.up.right").font(.system(size: 9, weight: .semibold))
+                if let notes {
+                    Link(destination: notes) {
+                        HStack(spacing: 3) {
+                            Text(L10n.text("whats_new.release_notes"))
+                            Image(systemName: "arrow.up.right").font(.system(size: 9, weight: .semibold))
+                        }
                     }
+                    .font(.system(size: 12.5))
                 }
-                .font(.system(size: 12.5))
             }
             ForEach(Array(release.items.enumerated()), id: \.offset) { _, item in
                 WhatsNewItemRow(item: item, launchAtLogin: launchAtLogin, large: true, detailInInfo: true, openPane: openPane)

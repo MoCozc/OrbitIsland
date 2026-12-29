@@ -1,5 +1,7 @@
 # Generated builds, exports and local data
 output/
+dist/
+*.dmg
 .build/
 .swiftpm/
 # .NET outputs; packaging marks artifacts built from an unclean worktree.

@@ -63,6 +63,9 @@ final class PanelController: NSObject {
     private var decoration: IslandDecorationPanel?
     private var alertDepth: IslandAlertDepthPanel?
     private var lostMouseUpCheck: DispatchWorkItem?
+    private var horizontalSwipeDelta: CGFloat = 0
+    private var horizontalSwipeConsumed = false
+    private var lastHorizontalSwipeAt: TimeInterval = 0
 
     init(model: IslandModel, screens: @escaping () -> [NSScreen] = { NSScreen.screens },
          mediaTime: @escaping () -> TimeInterval = CACurrentMediaTime,
@@ -80,7 +83,7 @@ final class PanelController: NSObject {
         hosting = NSHostingView(rootView: IslandView(model: model, presentation: presentation))
         panel = IslandPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         super.init()
-        panel.title = "Codex Pacer"
+        panel.title = "OrbitIsland·环屿"
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
@@ -175,6 +178,33 @@ final class PanelController: NSObject {
             // A drag takes Escape before Escape-to-close.
             if event.keyCode == 53, self.move != nil { self.cancelMove(); return nil }
             if event.keyCode == 53, event.window === self.panel { self.model.close(); return nil }
+            // Expanded-panel shortcuts: ⌘1..⌘8 switch tabs, ←/→ step tabs, Space toggles music.
+            if event.window === self.panel, self.model.expanded, self.model.hasAnyWidgetEnabled,
+               !self.model.interactionSuspended, self.move == nil,
+               !self.model.isEditingWidgetInput, !(self.panel.firstResponder is NSTextView) {
+                let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+                if flags == .command, let chars = event.charactersIgnoringModifiers, let digit = Int(chars), (1...8).contains(digit) {
+                    let tabs = self.model.availablePanelTabs
+                    if tabs.indices.contains(digit - 1) {
+                        self.model.selectPanelTab(tabs[digit - 1])
+                        return nil
+                    }
+                }
+                if flags.isDisjoint(with: [.command, .option, .control]) {
+                    if event.keyCode == 123 {
+                        self.model.stepPanelTab(by: -1)
+                        return nil
+                    }
+                    if event.keyCode == 124 {
+                        self.model.stepPanelTab(by: 1)
+                        return nil
+                    }
+                    if event.keyCode == 49, flags.isEmpty, self.model.musicController.isEnabled {
+                        self.model.musicController.togglePlayPause()
+                        return nil
+                    }
+                }
+            }
             return event
         }) { monitors.append(monitor) }
         // The panel moves with the pointer, so follow AppKit's events rather
@@ -183,6 +213,47 @@ final class PanelController: NSObject {
             guard let self, self.move != nil else { return event }
             if event.type == .leftMouseUp { self.finishMove() } else { self.updateMove(cursor: NSEvent.mouseLocation) }
             return event
+        }) { monitors.append(monitor) }
+        // Two-finger horizontal trackpad swipe switches expanded panel tabs.
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] event in
+            guard let self, self.model.trackpadSwipeEnabled, event.window === self.panel, self.model.expanded,
+                  self.model.hasAnyWidgetEnabled, !self.model.interactionSuspended, self.move == nil,
+                  event.hasPreciseScrollingDeltas else {
+                return event
+            }
+            if event.phase == .began {
+                self.horizontalSwipeDelta = 0
+                self.horizontalSwipeConsumed = false
+            } else if event.phase == .ended || event.phase == .cancelled {
+                self.horizontalSwipeDelta = 0
+                self.horizontalSwipeConsumed = false
+                return event
+            }
+            // Ignore momentum phase so one flick never jumps multiple tabs.
+            guard event.momentumPhase.isEmpty else { return event }
+            // Preserve horizontal scrolling inside the File Shelf when many files are staged.
+            if self.model.activePanelTab == .shelf && self.model.fileShelfStore.items.count > 4 {
+                return event
+            }
+            let dx = event.scrollingDeltaX
+            let dy = event.scrollingDeltaY
+            guard abs(dx) > abs(dy) * 1.35 else { return event }
+            if !self.horizontalSwipeConsumed {
+                self.horizontalSwipeDelta += dx
+                let threshold: CGFloat = 34
+                if abs(self.horizontalSwipeDelta) >= threshold {
+                    let now = self.mediaTime()
+                    if now - self.lastHorizontalSwipeAt >= 0.18 {
+                        let rawStep = self.horizontalSwipeDelta < 0 ? 1 : -1
+                        let step = self.model.trackpadSwipeReversed ? -rawStep : rawStep
+                        self.model.stepPanelTab(by: step)
+                        self.lastHorizontalSwipeAt = now
+                    }
+                    self.horizontalSwipeConsumed = true
+                    self.horizontalSwipeDelta = 0
+                }
+            }
+            return nil
         }) { monitors.append(monitor) }
         layout(animated: false)
         if !model.isMenuBar { panel.orderFrontRegardless() }
@@ -300,6 +371,9 @@ final class PanelController: NSObject {
             leading: 80, trailing: 65,
             contentWidth: model.measuredContentWidth, headerWidth: model.measuredCompactWidth)
         headerSize = CGSize(width: max(1, min(screen.frame.width - 24, collapsedWidth)), height: model.topHeight)
+        if abs(model.collapsedHeaderWidth - headerSize.width) >= 0.5 {
+            model.collapsedHeaderWidth = headerSize.width
+        }
         stripSize = CGSize(width: layout.stripWidth, height: model.stripHeight)
         let sidePanelWidth = IslandWidth.sidePanel(contentWidth: model.measuredContentWidth)
         let anchor: IslandGeometry.Anchor, dock: IslandPosition?, opensUp: Bool, edge: IslandPlacement.Edge?
@@ -498,7 +572,7 @@ final class PanelController: NSObject {
         }
         statusItem = item
         statusItemStarted = mediaTime()
-        item.autosaveName = "CodexPacer"
+        item.autosaveName = "OrbitIsland"
         statusVisibilityObservation = item.observe(\.isVisible) { [weak self] _, _ in
             Task { @MainActor in self?.queueStatusLayout() }
         }
@@ -531,7 +605,7 @@ final class PanelController: NSObject {
             guard let self, let view, view.isLight != self.model.menuBarLight else { return }
             self.queueStatusLayout()
         }
-        view.updateAccessibilityLabel("Codex Pacer")
+        view.updateAccessibilityLabel("OrbitIsland·环屿")
         button.target = self
         if usesExpandedInterface {
             // Clicks go to the session delegate; only accessibility presses reach the button.
@@ -907,17 +981,27 @@ final class PanelController: NSObject {
     /// so only the opaque materials have them. A bar at a hardware notch has
     /// none: like the camera housing, it ends at its own outline.
     private func updateDecoration(_ frame: CGRect, sample: IslandTransition.Sample) {
-        let sides = IslandFreeSides(attached: model.isAttached, flatEdge: model.dockedEdge)
+        let alertVisible = sample.alert != nil
+        let sides = sample.alert?.shape == 1
+            ? IslandFreeSides(away: presentation.alertPlacement?.flat ?? .top)
+            : IslandFreeSides(attached: model.isAttached, flatEdge: model.dockedEdge)
         let screenSide = IslandFreeSides.all.subtracting(sides)
         let appearance = model.appearance
         let glass = appearance.isGlass && IslandAppearance.supportsLiquidGlass && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-        let radius = CGFloat(model.barMetrics.shoulder) * (1 - (sample.alert?.shape ?? 0)) * min(1, max(0, 1 - sample.geometry.hidden))
-        guard move == nil, panel.isVisible, !model.atHardwareNotch, !glass, !screenSide.isEmpty, radius > 0,
+        let showAtNotch = alertVisible || model.expanded || frame.width > model.screenNotchSize.width + 20
+        let radius = CGFloat(model.barMetrics.shoulder) * min(1, max(0, 1 - sample.geometry.hidden))
+        guard move == nil, panel.isVisible, (!model.atHardwareNotch || showAtNotch), !glass, !screenSide.isEmpty, radius > 0,
               frame.width > 1, frame.height > 1 else {
             decoration?.orderOut(nil); return
         }
-        let fill = NSColor(appearance == .graphite ? IslandAppearance.graphiteFace : appearance.isLight ? IslandAppearance.lightFace : .black)
+        let surfaceOpacity = sample.alert?.surfaceOpacity ?? 1
+        let isBlackSurface = (alertVisible && presentation.alertPlacement?.atNotch == true) || sample.blackOpacity >= 0.5
+        let baseFill: Color = isBlackSurface ? .black : appearance == .graphite ? IslandAppearance.graphiteFace : appearance.isLight ? IslandAppearance.lightFace : .black
+        let fill = NSColor(baseFill.opacity(surfaceOpacity))
         let rim = appearance.rim(glassVisible: false)
+        let alertShape = sample.alert?.shape ?? 0
+        let rimAlpha = max(1 - sample.blackOpacity, 0.85 * alertShape) * (1 - sample.handleOpacity) * surfaceOpacity
+        let rimColor: NSColor? = rimAlpha > 0.01 ? NSColor(rim.ink.opacity(rimAlpha)) : nil
         let shoulders = decoration ?? IslandDecorationPanel()
         if decoration == nil {
             decoration = shoulders
@@ -925,7 +1009,7 @@ final class PanelController: NSObject {
         }
         shoulders.collectionBehavior = panel.collectionBehavior.union(.ignoresCycle)
         shoulders.present(island: frame, side: screenSide, radius: radius, fill: fill,
-            rim: NSColor(rim.ink), rimWidth: rim.width)
+            rim: rimColor, rimWidth: rim.width)
     }
 
     private func stopMotion() {

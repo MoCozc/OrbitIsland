@@ -2,69 +2,37 @@ import AppKit
 import PacerCore
 import SwiftUI
 
-/// Thanks, then the ways to help back: a star, a share and a coffee, each a
-/// card with its buttons at the bottom, then feature requests, bug reports
-/// and the QQ group.
-/// This page is the only place Pacer asks; nothing here prompts or reads the network.
+/// Independent standalone edition notice: completely disconnected from upstream
+/// repositories, update feeds, donations, and external links.
 struct SettingsSupportPane: View {
-    private let codes = ProjectSupport.codes()
-    @State private var copied = false
-    @State private var copyReset: Task<Void, Never>?
-    private static let starTint = Color(red: 0.96, green: 0.68, blue: 0.11)
-    private static let shareTint = Color(red: 0.2, green: 0.66, blue: 0.45)
-    private static let coffeeTint = Color(red: 0.62, green: 0.42, blue: 0.27)
+    private var isZH: Bool { L10n.language == .simplifiedChinese }
 
     var body: some View {
         VStack(spacing: 12) {
             hero
-            HStack(alignment: .top, spacing: 12) {
-                card("support.star", symbol: "star.fill", tint: Self.starTint) {
-                    Button { NSWorkspace.shared.open(ProjectSupport.star) } label: {
-                        Label(L10n.text("support.star.action"), systemImage: "star").frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(MainButtonStyle(prominent: true, height: 28))
-                }
-                card("support.share", symbol: "square.and.arrow.up.fill", tint: Self.shareTint) {
-                    ShareLink(item: ProjectSupport.repository, subject: Text(L10n.text("support.share.subject")),
-                              message: Text(L10n.text("support.share.message"))) {
-                        Label(L10n.text("support.share.action"), systemImage: "square.and.arrow.up").frame(maxWidth: .infinity)
-                    }
-                    Button(action: copyLink) {
-                        Label(L10n.text(copied ? "support.share.copied" : "support.share.copy"),
-                              systemImage: copied ? "checkmark" : "link").frame(maxWidth: .infinity)
-                    }
-                }
-                if !codes.isEmpty || !ProjectSupport.donationLinks.isEmpty {
-                    card("support.coffee", symbol: "cup.and.saucer.fill", tint: Self.coffeeTint) {
-                        ForEach(codes, id: \.titleKey) { SupportCodeButton(code: $0) }
-                        ForEach(ProjectSupport.donationLinks, id: \.url) { link in
-                            Button { NSWorkspace.shared.open(link.url) } label: {
-                                Label(link.title, systemImage: "cup.and.saucer").frame(maxWidth: .infinity)
-                            }
-                        }
-                    }
+            MainCard(title: isZH ? "独立版本说明" : "Standalone Custom Build") {
+                CardRow(
+                    title: isZH ? "已断开所有外部连接与上游更新源" : "Disconnected from all upstream links and remote update feeds",
+                    detail: isZH
+                        ? "本应用为独立本地定制版本，不会请求上游仓库的更新接口，也不包含任何外部推广、打赏或交流群链接。"
+                        : "This is an independent local custom build with no upstream update checks, donation links, or external community links."
+                ) {
+                    EmptyView()
                 }
             }
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        MainCard(title: L10n.text("main.support.feedback")) {
-            SupportLinkRow(title: L10n.text("support.star.feature"), symbol: "lightbulb.fill",
-                           tint: Color(red: 0.98, green: 0.76, blue: 0.2), url: ProjectSupport.featureRequest)
-            SupportLinkRow(title: L10n.text("support.star.bug"), symbol: "ladybug.fill",
-                           tint: Color(red: 0.94, green: 0.36, blue: 0.33), url: ProjectSupport.bugReport)
-            QQGroupRow()
         }
     }
 
-    /// The icon and thanks over a faint wash of the three services' colors.
     private var hero: some View {
         HStack(spacing: 16) {
             Image(nsImage: NSApp.applicationIconImage).resizable().interpolation(.high)
                 .frame(width: 60, height: 60).shadow(color: .black.opacity(0.25), radius: 6, y: 2)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
-                Text(L10n.text("support.thanks.title")).font(.system(size: 17, weight: .semibold))
-                Text(L10n.text("support.thanks.detail")).font(.system(size: 12.5)).foregroundStyle(.secondary)
+                Text("OrbitIsland·环屿")
+                    .font(.system(size: 17, weight: .semibold))
+                Text(isZH ? "已彻底断开与原代码仓库的所有在线联系。" : "Completely decoupled from the upstream repository.")
+                    .font(.system(size: 12.5)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
@@ -82,37 +50,6 @@ struct SettingsSupportPane: View {
         }
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(MainPalette.cardBorder))
         .accessibilityElement(children: .combine)
-    }
-
-    /// One way to help: its tile, name and a sentence, with the buttons
-    /// pinned to the bottom so the three cards line up.
-    private func card<Actions: View>(_ key: String, symbol: String, tint: Color, @ViewBuilder actions: () -> Actions) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SettingsIconTile(symbol: symbol, tint: tint, size: 30)
-            Text(L10n.text(key + ".title")).font(.system(size: 13.5, weight: .semibold))
-                .fixedSize(horizontal: false, vertical: true).padding(.top, 12)
-                .accessibilityAddTraits(.isHeader)
-            Text(L10n.text(key + ".detail")).font(.system(size: 12)).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
-            Spacer(minLength: 14)
-            VStack(spacing: 6) { actions() }
-                .buttonStyle(MainButtonStyle(height: 28))
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .mainCardSurface(radius: 14)
-    }
-
-    private func copyLink() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(ProjectSupport.repository.absoluteString, forType: .string)
-        copied = true
-        copyReset?.cancel()
-        copyReset = Task {
-            try? await Task.sleep(for: .seconds(2))
-            guard !Task.isCancelled else { return }
-            copied = false
-        }
     }
 }
 

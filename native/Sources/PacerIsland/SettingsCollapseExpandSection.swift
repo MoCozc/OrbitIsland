@@ -20,6 +20,7 @@ struct SettingsCollapseExpandSection: View {
     let attachesHere: Bool
     /// The top centre, or a moved island resting against a screen edge.
     private var canHide: Bool { IslandHiddenGeometry.canHide(attached: attachesHere, edge: model.dockedEdge) }
+    private var isZH: Bool { L10n.language == .simplifiedChinese }
 
     var body: some View {
         MainCard(title: L10n.text("show_expand.collapse_expand")) {
@@ -29,7 +30,33 @@ struct SettingsCollapseExpandSection: View {
         }
         CollapseExpandPreview(settings: .init(hideMode: model.islandHideMode, canHide: canHide,
             notch: model.atHardwareNotch ? model.screenNotchSize : .zero,
-            alerts: model.islandAlertPopups, expandMode: model.expandMode), appearance: model.appearance)
+            alerts: model.islandAlertPopups, expandMode: model.expandMode,
+            hasWidgets: model.hasAnyWidgetEnabled), appearance: model.appearance)
+        if model.hasAnyWidgetEnabled {
+            MainCard(
+                title: isZH ? "展开交互与手势" : "Expanded Gestures & Shortcuts",
+                footer: isZH
+                    ? "展开后保持折叠栏原始宽度不变，下方以宽景面板展示；支持 ⌘1~⌘8 跳转模块、← / → 左右切换、Space 播放/暂停音乐。"
+                    : "The top bar keeps its collapsed width while the expanded deck widens below. Shortcuts: ⌘1–⌘8 switch tabs, ← / → step tabs, Space toggles music."
+            ) {
+                CardToggle(
+                    title: isZH ? "触控板双指横向滑动切换模块" : "Two-finger swipe to switch tabs",
+                    detail: isZH ? "在展开后的灵动岛上双指左右滑动即可平滑切页" : "Swipe horizontally with two fingers on the expanded panel",
+                    isOn: $model.trackpadSwipeEnabled
+                )
+                if model.trackpadSwipeEnabled {
+                    CardToggle(
+                        title: isZH ? "反转双指滑动方向" : "Reverse swipe direction",
+                        isOn: $model.trackpadSwipeReversed
+                    )
+                }
+                CardToggle(
+                    title: isZH ? "记住上次打开的模块" : "Remember last opened tab",
+                    detail: isZH ? "收起后再次展开时回到上次查看的标签页" : "Reopen on the last active tab instead of Home",
+                    isOn: $model.rememberLastPanelTab
+                )
+            }
+        }
     }
 }
 
