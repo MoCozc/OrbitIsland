@@ -128,10 +128,22 @@ enum LRCParser {
         return result.sorted { $0.time < $1.time }
     }
 
+    private static let offsetRegex = try! NSRegularExpression(pattern: #"^\[offset:\s*(-?\d+)\s*\]$"#, options: [.caseInsensitive])
+
     private static func parseSingle(_ raw: String) -> [(time: TimeInterval, text: String)] {
         var result: [(time: TimeInterval, text: String)] = []
+        var offsetSeconds: TimeInterval = 0
         let lines = raw.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
         for line in lines {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                let tns = trimmed as NSString
+                if let offsetMatch = offsetRegex.firstMatch(in: trimmed, range: NSRange(location: 0, length: tns.length)),
+                   let offsetMs = Double(tns.substring(with: offsetMatch.range(at: 1))) {
+                    offsetSeconds = offsetMs / 1000.0
+                    continue
+                }
+            }
             let ns = line as NSString
             let range = NSRange(location: 0, length: ns.length)
             let matches = tagRegex.matches(in: line, range: range)
@@ -153,7 +165,8 @@ enum LRCParser {
                         fraction = val / divisor
                     }
                 }
-                result.append((minutes * 60 + seconds + fraction, text))
+                let time = max(0, minutes * 60 + seconds + fraction + offsetSeconds)
+                result.append((time, text))
             }
         }
         return result.sorted { $0.time < $1.time }
@@ -241,10 +254,11 @@ struct NowPlayingTrack: Equatable, Sendable {
     var neteaseSongID: String? = nil
 
     var trackKey: String {
-        if let neteaseSongID, !neteaseSongID.isEmpty {
+        let bundle = bundleIdentifier.lowercased()
+        if bundle == "com.netease.163music", let neteaseSongID, !neteaseSongID.isEmpty {
             return "ne:\(neteaseSongID)|\(title.lowercased())|\(artist.lowercased())"
         }
-        return "\(title.lowercased())|\(artist.lowercased())"
+        return "\(bundle)|\(title.lowercased())|\(artist.lowercased())"
     }
 
     var displaySubtitle: String {
@@ -287,16 +301,25 @@ actor LyricsFetcher {
         }
     }
 
-    func fetch(title: String, artist: String, duration: TimeInterval, neteaseSongID: String? = nil) async -> FetchedLyricsResult? {
-        let cleanSongID = neteaseSongID?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let key = cacheKey(title: title, artist: artist, neteaseSongID: cleanSongID)
+    func fetch(
+        title: String,
+        artist: String,
+        duration: TimeInterval,
+        bundleIdentifier: String = "",
+        neteaseSongID: String? = nil
+    ) async -> FetchedLyricsResult? {
+        let bundle = bundleIdentifier.lowercased()
+        let isNetEase = bundle == "com.netease.163music"
+        let isQQMusic = bundle == "com.tencent.qqmusicmac"
+        let cleanSongID = isNetEase ? neteaseSongID?.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+        let key = cacheKey(title: title, artist: artist, isQQMusic: isQQMusic, neteaseSongID: cleanSongID)
         if let cached = memoryCache[key] { return cached }
         if let disk = loadFromDisk(key: key) {
             memoryCache[key] = disk
             return disk
         }
 
-        // 1. Direct lyric fetch by exact NetEase songID when available
+        // 1. Direct lyric fetch by exact NetEase songID when playing from NetEase Cloud Music
         if let songID = cleanSongID, !songID.isEmpty {
             if let direct = await fetchNetEaseLyricsByID(
                 songID: songID,
@@ -309,7 +332,17 @@ actor LyricsFetcher {
             }
         }
 
-        // 2. Fallback to NetEase Cloud Music search API (best Chinese/CJK/translation coverage + album art)
+        // 2. When playing from QQ Music, prefer QQ Music's own lyric API first so
+        //    QQ-exclusive tracks and audio master offsets match accurately.
+        if isQQMusic {
+            if let qq = await fetchFromQQMusic(title: title, artist: artist, duration: duration), !qq.lines.isEmpty {
+                memoryCache[key] = qq
+                saveToDisk(qq, key: key)
+                return qq
+            }
+        }
+
+        // 3. NetEase Cloud Music search API (best Chinese/CJK/word-by-word YRC coverage + album art)
         let netease = await fetchFromNetEase(title: title, artist: artist, duration: duration)
         if let netease, !netease.lines.isEmpty {
             memoryCache[key] = netease
@@ -317,7 +350,22 @@ actor LyricsFetcher {
             return netease
         }
 
-        // 3. Fallback to LRCLIB
+        // 4. QQ Music fallback for non-QQ players (covers QQ-exclusive tracks in other players)
+        if !isQQMusic {
+            if let qq = await fetchFromQQMusic(title: title, artist: artist, duration: duration), !qq.lines.isEmpty {
+                let merged = FetchedLyricsResult(
+                    lines: qq.lines,
+                    source: qq.source,
+                    artworkURL: netease?.artworkURL,
+                    matchedDuration: qq.matchedDuration ?? netease?.matchedDuration
+                )
+                memoryCache[key] = merged
+                saveToDisk(merged, key: key)
+                return merged
+            }
+        }
+
+        // 5. Fallback to LRCLIB
         if let lrclib = await fetchFromLRCLIB(title: title, artist: artist, duration: duration) {
             let merged = FetchedLyricsResult(
                 lines: lrclib.lines,
@@ -344,10 +392,12 @@ actor LyricsFetcher {
         try? FileManager.default.removeItem(at: cacheDirectory)
     }
 
-    private func cacheKey(title: String, artist: String, neteaseSongID: String?) -> String {
+    private func cacheKey(title: String, artist: String, isQQMusic: Bool, neteaseSongID: String?) -> String {
         let idPrefix: String
         if let neteaseSongID, !neteaseSongID.isEmpty {
             idPrefix = "yrc1_id_\(neteaseSongID)_"
+        } else if isQQMusic {
+            idPrefix = "qq1_"
         } else {
             idPrefix = "yrc1_"
         }
@@ -469,6 +519,118 @@ actor LyricsFetcher {
             else if diff <= 8 { score += 10 }
         }
         return score
+    }
+
+    private func fetchFromQQMusic(title: String, artist: String, duration: TimeInterval) async -> FetchedLyricsResult? {
+        let cleanTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanArtist = artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanTitle.isEmpty else { return nil }
+
+        let queries = cleanArtist.isEmpty ? [cleanTitle] : ["\(cleanTitle) \(cleanArtist)", cleanTitle]
+        var items: [[String: Any]] = []
+        for query in queries {
+            var components = URLComponents(string: "https://c.y.qq.com/splcloud/fcgi-bin/smartbox_new.fcg")
+            components?.queryItems = [
+                URLQueryItem(name: "format", value: "json"),
+                URLQueryItem(name: "inCharset", value: "utf8"),
+                URLQueryItem(name: "outCharset", value: "utf-8"),
+                URLQueryItem(name: "key", value: query)
+            ]
+            guard let searchURL = components?.url else { continue }
+            var req = URLRequest(url: searchURL)
+            req.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36", forHTTPHeaderField: "User-Agent")
+            req.setValue("https://y.qq.com/", forHTTPHeaderField: "Referer")
+
+            guard let (data, resp) = try? await session.data(for: req),
+                  (resp as? HTTPURLResponse)?.statusCode == 200,
+                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let payload = json["data"] as? [String: Any],
+                  let song = payload["song"] as? [String: Any],
+                  let list = song["itemlist"] as? [[String: Any]], !list.isEmpty else {
+                continue
+            }
+            items = list
+            break
+        }
+        guard !items.isEmpty else { return nil }
+
+        let normalizedTitle = cleanTitle.lowercased()
+        let normalizedArtist = cleanArtist.lowercased()
+        let best = items.max { a, b in
+            scoreQQSong(a, title: normalizedTitle, artist: normalizedArtist)
+                < scoreQQSong(b, title: normalizedTitle, artist: normalizedArtist)
+        } ?? items[0]
+
+        guard let songMid = (best["mid"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !songMid.isEmpty else {
+            return nil
+        }
+
+        var lyricComponents = URLComponents(string: "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg")
+        lyricComponents?.queryItems = [
+            URLQueryItem(name: "songmid", value: songMid),
+            URLQueryItem(name: "format", value: "json"),
+            URLQueryItem(name: "nobase64", value: "1")
+        ]
+        guard let lyricURL = lyricComponents?.url else { return nil }
+        var lyricReq = URLRequest(url: lyricURL)
+        lyricReq.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36", forHTTPHeaderField: "User-Agent")
+        lyricReq.setValue("https://y.qq.com/", forHTTPHeaderField: "Referer")
+
+        guard let (lyricData, lyricResp) = try? await session.data(for: lyricReq),
+              (lyricResp as? HTTPURLResponse)?.statusCode == 200,
+              let lyricJSON = try? JSONSerialization.jsonObject(with: lyricData) as? [String: Any] else {
+            return nil
+        }
+
+        let rawLrc = decodeHTMLEntities(lyricJSON["lyric"] as? String ?? "")
+        let rawTrans = decodeHTMLEntities(lyricJSON["trans"] as? String ?? "")
+        let parsed = LRCParser.parse(lrc: rawLrc, translation: rawTrans.isEmpty ? nil : rawTrans)
+        guard !parsed.isEmpty else { return nil }
+        return FetchedLyricsResult(
+            lines: parsed,
+            source: "qqmusic",
+            artworkURL: nil,
+            matchedDuration: duration > 0 ? duration : nil
+        )
+    }
+
+    private func scoreQQSong(_ song: [String: Any], title: String, artist: String) -> Int {
+        var score = 0
+        let name = (song["name"] as? String ?? "").lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        if name == title { score += 50 }
+        else if !title.isEmpty && (name.contains(title) || title.contains(name)) { score += 25 }
+
+        let singer = (song["singer"] as? String ?? "").lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        if !artist.isEmpty && !singer.isEmpty {
+            if singer == artist { score += 45 }
+            else if singer.contains(artist) || artist.contains(singer) { score += 35 }
+            else {
+                let targetParts = artist.components(separatedBy: CharacterSet(charactersIn: "/,&·")).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                if targetParts.contains(where: { singer.contains($0) }) { score += 25 }
+            }
+        }
+        return score
+    }
+
+    private func decodeHTMLEntities(_ raw: String) -> String {
+        guard raw.contains("&") else { return raw }
+        var s = raw
+        let replacements: [(String, String)] = [
+            ("&apos;", "'"),
+            ("&#39;", "'"),
+            ("&#039;", "'"),
+            ("&quot;", "\""),
+            ("&#34;", "\""),
+            ("&lt;", "<"),
+            ("&gt;", ">"),
+            ("&nbsp;", " "),
+            ("&amp;", "&")
+        ]
+        for (entity, value) in replacements {
+            s = s.replacingOccurrences(of: entity, with: value)
+        }
+        return s
     }
 
     private func fetchFromLRCLIB(title: String, artist: String, duration: TimeInterval) async -> FetchedLyricsResult? {
@@ -841,11 +1003,21 @@ enum MediaDetector {
             return scriptable
         }
 
-        // 5. QQ Music fallback via window title / Accessibility
+        // 5. QQ Music fallback via window title / CoreAudio / Accessibility
         if let qqApp = runningByBundle["com.tencent.qqmusicmac"],
-           filter.allows(bundleIdentifier: "com.tencent.QQMusicMac"),
-           let snapshot = pollGenericWindowMusic(app: qqApp, appName: "QQ音乐", bundleID: "com.tencent.QQMusicMac", hasAccessibility: hasAccessibility) {
-            return snapshot
+           filter.allows(bundleIdentifier: "com.tencent.QQMusicMac") {
+            let isOutputtingAudio = activeAudioBundles.contains {
+                $0 == "com.tencent.qqmusicmac" || $0.hasPrefix("com.tencent.qqmusicmac.")
+            }
+            if let snapshot = pollGenericWindowMusic(
+                app: qqApp,
+                appName: "QQ音乐",
+                bundleID: "com.tencent.QQMusicMac",
+                hasAccessibility: hasAccessibility,
+                isOutputtingAudio: isOutputtingAudio
+            ) {
+                return snapshot
+            }
         }
 
         return nil
@@ -1147,7 +1319,20 @@ enum MediaDetector {
         )
     }
 
-    private static func pollGenericWindowMusic(app: NSRunningApplication, appName: String, bundleID: String, hasAccessibility: Bool) -> MediaSnapshot? {
+    private static func pollGenericWindowMusic(
+        app: NSRunningApplication,
+        appName: String,
+        bundleID: String,
+        hasAccessibility: Bool,
+        isOutputtingAudio: Bool
+    ) -> MediaSnapshot? {
+        var isPlaying = isOutputtingAudio
+        if hasAccessibility {
+            let appElement = AXUIElementCreateApplication(app.processIdentifier)
+            if let menuState = inspectNetEaseMenuBar(appElement: appElement) {
+                isPlaying = menuState.isPlaying
+            }
+        }
         let titles = cgWindowTitles(for: app.processIdentifier)
         for wt in titles {
             if let parsed = parseTrackWindowTitle(wt, ignoredTitles: [appName, "QQMusic", ""]) {
@@ -1157,7 +1342,7 @@ enum MediaDetector {
                     album: "",
                     bundleIdentifier: bundleID,
                     appName: appName,
-                    isPlaying: true,
+                    isPlaying: isPlaying,
                     elapsedTime: nil,
                     duration: nil,
                     artworkURL: nil,
@@ -2067,6 +2252,7 @@ final class MusicPlaybackController: ObservableObject {
     private var anchorElapsed: TimeInterval = 0
     private var anchorDate = Date()
     private var artworkCache: [String: NSImage] = [:]
+    private var lastArtworkData: Data?
 
     var isActivelyPlaying: Bool {
         isEnabled && track?.isPlaying == true
@@ -2287,6 +2473,7 @@ final class MusicPlaybackController: ObservableObject {
                 lyrics = []
                 activeLyricIndex = nil
                 artworkImage = nil
+                lastArtworkData = nil
                 lastTrackKey = nil
                 lastTrackPlaytime = nil
                 onChange?()
@@ -2308,6 +2495,21 @@ final class MusicPlaybackController: ObservableObject {
         hasExactPlayheadSync = hasDirectExactTime || hasLiveFallbackLyric
 
         let now = Date()
+        let prevTrack = track
+        let incomingBundle = snapshot.bundleIdentifier.lowercased()
+        let isNetEase = incomingBundle == "com.netease.163music"
+        let samePlayer = prevTrack?.bundleIdentifier.lowercased() == incomingBundle
+        let sameTitleArtist = prevTrack.map {
+            $0.title.lowercased() == snapshot.title.lowercased()
+                && $0.artist.lowercased() == snapshot.artist.lowercased()
+        } ?? false
+        let preserveTrackMetadata = samePlayer && sameTitleArtist
+        let resolvedSongID: String? = isNetEase
+            ? (snapshot.neteaseSongID ?? (preserveTrackMetadata ? prevTrack?.neteaseSongID : nil))
+            : nil
+        let resolvedDuration: TimeInterval = snapshot.duration ?? (preserveTrackMetadata ? (prevTrack?.duration ?? 0) : 0)
+        let resolvedArtworkURL: URL? = snapshot.artworkURL ?? (preserveTrackMetadata ? prevTrack?.artworkURL : nil)
+
         let nextTrack = NowPlayingTrack(
             title: snapshot.title,
             artist: snapshot.artist,
@@ -2315,14 +2517,14 @@ final class MusicPlaybackController: ObservableObject {
             bundleIdentifier: snapshot.bundleIdentifier,
             appName: snapshot.appName,
             isPlaying: snapshot.isPlaying,
-            elapsedTime: snapshot.elapsedTime ?? currentElapsed,
-            duration: snapshot.duration ?? track?.duration ?? 0,
-            artworkURL: snapshot.artworkURL ?? track?.artworkURL,
+            elapsedTime: snapshot.elapsedTime ?? (preserveTrackMetadata ? currentElapsed : 0),
+            duration: resolvedDuration,
+            artworkURL: resolvedArtworkURL,
             artworkData: snapshot.artworkData,
             fallbackLyric: candidateList.first ?? snapshot.fallbackLyric,
             fallbackLyricCandidates: candidateList,
             sampledAt: now,
-            neteaseSongID: snapshot.neteaseSongID ?? track?.neteaseSongID
+            neteaseSongID: resolvedSongID
         )
 
         let trackChanged = nextTrack.trackKey != lastTrackKey
@@ -2360,8 +2562,10 @@ final class MusicPlaybackController: ObservableObject {
             currentElapsed = anchorElapsed
             track = nextTrack
             if let data = snapshot.artworkData, let img = NSImage(data: data) {
+                lastArtworkData = data
                 artworkImage = img
             } else {
+                lastArtworkData = nil
                 artworkImage = nil
             }
             fetchLyricsAndArtwork(for: nextTrack)
@@ -2452,14 +2656,17 @@ final class MusicPlaybackController: ObservableObject {
 
             var merged = nextTrack
             merged.elapsedTime = currentElapsed
-            if merged.duration <= 0, let existingDuration = track?.duration, existingDuration > 0 {
+            if merged.duration <= 0, preserveTrackMetadata, let existingDuration = prevTrack?.duration, existingDuration > 0 {
                 merged.duration = existingDuration
             }
-            if merged.artworkURL == nil { merged.artworkURL = track?.artworkURL }
-            if merged.neteaseSongID == nil { merged.neteaseSongID = track?.neteaseSongID }
+            if merged.artworkURL == nil, preserveTrackMetadata { merged.artworkURL = prevTrack?.artworkURL }
+            if merged.neteaseSongID == nil, isNetEase, preserveTrackMetadata { merged.neteaseSongID = prevTrack?.neteaseSongID }
             track = merged
 
-            if let data = snapshot.artworkData, artworkImage == nil, let img = NSImage(data: data) {
+            if let data = snapshot.artworkData,
+               (artworkImage == nil || data != lastArtworkData),
+               let img = NSImage(data: data) {
+                lastArtworkData = data
                 artworkImage = img
             }
             updateActiveLyric()
@@ -2558,7 +2765,8 @@ final class MusicPlaybackController: ObservableObject {
         let title = track.title
         let artist = track.artist
         let duration = track.duration
-        let neteaseSongID = track.neteaseSongID
+        let bundleIdentifier = track.bundleIdentifier
+        let neteaseSongID = bundleIdentifier.lowercased() == "com.netease.163music" ? track.neteaseSongID : nil
 
         if let directURL = track.artworkURL {
             loadArtwork(from: directURL, expectedKey: key)
@@ -2570,6 +2778,7 @@ final class MusicPlaybackController: ObservableObject {
                 title: title,
                 artist: artist,
                 duration: duration,
+                bundleIdentifier: bundleIdentifier,
                 neteaseSongID: neteaseSongID
             )
             guard !Task.isCancelled, self.lastTrackKey == key else { return }
